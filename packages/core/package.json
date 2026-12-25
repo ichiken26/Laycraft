@@ -1,5 +1,5 @@
 {
-  "name": "@laycraft/core",
+  "name": "@ko-kage/laycraft-core",
   "version": "0.0.1",
   "description": "Framework-independent 2D scene editing engine (Rust/Wasm) and driver contract",
   "type": "module",

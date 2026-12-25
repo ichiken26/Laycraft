@@ -4,7 +4,7 @@ import type { CSSProperties } from 'vue'
 import LaycraftItem from './LaycraftItem.vue'
 import { useLaycraft } from './useLaycraft'
 import type { LaycraftEngine } from './useLaycraft'
-import { worldRect } from '@laycraft/core'
+import { worldRect } from '@ko-kage/laycraft-core'
 import type {
   ChangeSet,
   DriverFactory,
@@ -16,7 +16,7 @@ import type {
   Rect,
   ViewportOptions,
   WorldOptions,
-} from '@laycraft/core'
+} from '@ko-kage/laycraft-core'
 import type { AssetUploadHandler } from './types'
 
 const props = withDefaults(

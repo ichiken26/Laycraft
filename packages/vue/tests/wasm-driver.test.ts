@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createWasmDriverFactory, useLaycraft } from '../src'
 import type { DriverInit, ObjectInput } from '../src'
-import { normalizeViewport, normalizeWorld, toGeometry } from '@laycraft/core'
+import { normalizeViewport, normalizeWorld, toGeometry } from '@ko-kage/laycraft-core'
 
 const bytes = Uint8Array.from(readFileSync(resolve(import.meta.dirname, '../../core/src/generated/laycraft_wasm_bg.wasm'))).buffer
 const factory = createWasmDriverFactory(bytes)

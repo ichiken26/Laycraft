@@ -6,11 +6,11 @@ Laycraft separates geometry and editing state from DOM presentation and opaque c
 Consumer Vue application
   | arbitrary slot components and opaque data
   v
-@laycraft/vue
+@ko-kage/laycraft-vue
   | reactive state, DOM events, viewport presentation
   | geometry commands only
   v
-@laycraft/core (framework-independent)
+@ko-kage/laycraft-core (framework-independent)
   | driver contract types, geometry helpers
   v
 LaycraftDriver

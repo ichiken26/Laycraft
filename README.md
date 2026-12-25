@@ -4,7 +4,7 @@ A content-agnostic, headless 2D editing engine.
 
 Laycraft separates the geometry and editing state of a scene from the presentation of its objects. A Vue adapter provides declarative rendering, input handling, reactive state, and a programmatic editing API. The engine never needs to understand the content rendered inside an object.
 
-**Status: functional pre-release.** `@laycraft/vue` uses the Rust/Wasm engine by default. A TypeScript memory driver remains available as an explicit reference/fallback. No npm package has been published.
+**Status: functional pre-release.** `@ko-kage/laycraft-vue` uses the Rust/Wasm engine by default. A TypeScript memory driver remains available as an explicit reference/fallback. No npm package has been published.
 
 ## Development
 
@@ -25,9 +25,9 @@ npm run dev # interactive generic example
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue'
-import { LaycraftCanvas } from '@laycraft/vue'
-import type { LaycraftObject } from '@laycraft/vue'
-import '@laycraft/vue/style.css'
+import { LaycraftCanvas } from '@ko-kage/laycraft-vue'
+import type { LaycraftObject } from '@ko-kage/laycraft-vue'
+import '@ko-kage/laycraft-vue/style.css'
 
 type Content = { label: string }
 const objects = ref<LaycraftObject<Content>[]>([
@@ -56,7 +56,7 @@ const objects = ref<LaycraftObject<Content>[]>([
 
 The Wasm engine initializes asynchronously on client mount; the canvas renders its initial content during SSR without loading Wasm. For programmatic operations, use `useLaycraft()` and pass the engine to `LaycraftCanvas`. Check `ready` before editing; outside Vue setup call `await engine.initialize()` and dispose it when done.
 
-During development, root npm scripts build the Wasm binary and bindings automatically. To try the packages in a separate project before publication, run `npm run build` and `npm pack -w @laycraft/core -w @laycraft/vue`, then install both resulting tarballs. No Rust toolchain is required by consumers of the built package. `npm run example:build` builds the example against the actual package output, including the standalone Wasm and CSS assets.
+During development, root npm scripts build the Wasm binary and bindings automatically. To try the packages in a separate project before publication, run `npm run build` and `npm pack -w @ko-kage/laycraft-core -w @ko-kage/laycraft-vue`, then install both resulting tarballs. No Rust toolchain is required by consumers of the built package. `npm run example:build` builds the example against the actual package output, including the standalone Wasm and CSS assets.
 
 - [Framework-independent engine package](packages/core/README.md)
 - [Vue API and usage](docs/vue.md)

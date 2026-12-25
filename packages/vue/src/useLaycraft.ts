@@ -21,7 +21,7 @@ import type {
   ViewportOptions,
   World,
   WorldOptions,
-} from '@laycraft/core'
+} from '@ko-kage/laycraft-core'
 import {
   createMemoryDriver,
   createWasmDriver,
@@ -30,7 +30,7 @@ import {
   screenToWorld,
   toGeometry,
   worldToScreen,
-} from '@laycraft/core'
+} from '@ko-kage/laycraft-core'
 import type { LaycraftOptions } from './types'
 
 function initState<T>(options: LaycraftOptions<T>): DriverInit {

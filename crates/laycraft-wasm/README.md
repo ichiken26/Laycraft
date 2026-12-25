@@ -16,8 +16,8 @@ npm run build:wasm
 The script compiles the cdylib for `wasm32-unknown-unknown` and generates
 browser-target JavaScript, declaration files, and Wasm in
 `packages/core/src/generated/`. Generated files are not checked in. The
-binding dependency and CLI versions must match. The `@laycraft/core` library build
-packages the lazy-loaded JavaScript module and a separate `@laycraft/core/engine.wasm` asset; package consumers do not need Rust.
+binding dependency and CLI versions must match. The `@ko-kage/laycraft-core` library build
+packages the lazy-loaded JavaScript module and a separate `@ko-kage/laycraft-core/engine.wasm` asset; package consumers do not need Rust.
 
 ## JavaScript lifecycle
 
@@ -27,8 +27,8 @@ driver per scene, make synchronous `snapshot()`, `dispatch(command, options)`
 and `hitTest(point)` calls, then call `free()` once. Initialization may receive
 a Wasm URL, bytes or a compiled module.
 
-`@laycraft/core` handles this lifecycle with its `createWasmDriver` factory,
-which `@laycraft/vue` uses by default. It exposes an optional `createWasmDriverFactory`
+`@ko-kage/laycraft-core` handles this lifecycle with its `createWasmDriver` factory,
+which `@ko-kage/laycraft-vue` uses by default. It exposes an optional `createWasmDriverFactory`
 for an explicit initialization source and `createMemoryDriver` for synchronous
 reference use. See [Vue usage](../../docs/vue.md) and the
 [driver protocol](../../packages/core/src/types.ts).

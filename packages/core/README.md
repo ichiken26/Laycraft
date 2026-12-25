@@ -1,14 +1,14 @@
-# @laycraft/core
+# @ko-kage/laycraft-core
 
 Framework-independent Laycraft engine for JavaScript. Functional pre-release; not published.
 
 It contains the Rust/Wasm driver, a synchronous TypeScript reference driver,
 the geometry-only driver contract types, and coordinate helpers. UI adapters
-such as [`@laycraft/vue`](../vue/README.md) build on it; use it directly to
+such as [`@ko-kage/laycraft-vue`](../vue/README.md) build on it; use it directly to
 write another adapter or to edit scenes without a UI framework.
 
 ```ts
-import { createWasmDriver, normalizeViewport, normalizeWorld, toGeometry } from '@laycraft/core'
+import { createWasmDriver, normalizeViewport, normalizeWorld, toGeometry } from '@ko-kage/laycraft-core'
 
 const driver = await createWasmDriver({
   world: normalizeWorld({ mode: 'infinite' }),
@@ -20,7 +20,7 @@ driver.dispose?.()
 ```
 
 The Wasm module loads lazily on the first driver creation, never at import
-time. The compiled module ships separately as `@laycraft/core/engine.wasm`;
+time. The compiled module ships separately as `@ko-kage/laycraft-core/engine.wasm`;
 pass a URL, bytes or compiled module to `createWasmDriverFactory(source)` for
 custom hosting or Node. `createMemoryDriver` is a dependency-free reference
 implementation of the same contract.

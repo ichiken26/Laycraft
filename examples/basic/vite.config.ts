@@ -10,9 +10,9 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: command === 'serve'
       ? {
-          '@laycraft/vue/style.css': fileURLToPath(new URL('../../packages/vue/src/style.css', import.meta.url)),
-          '@laycraft/vue': fileURLToPath(new URL('../../packages/vue/src/index.ts', import.meta.url)),
-          '@laycraft/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),
+          '@ko-kage/laycraft-vue/style.css': fileURLToPath(new URL('../../packages/vue/src/style.css', import.meta.url)),
+          '@ko-kage/laycraft-vue': fileURLToPath(new URL('../../packages/vue/src/index.ts', import.meta.url)),
+          '@ko-kage/laycraft-core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)),
         }
       : {},
   },

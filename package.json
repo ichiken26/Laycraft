@@ -6,9 +6,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @laycraft/core && npm run build -w @laycraft/vue",
-    "typecheck": "npm run typecheck -w @laycraft/core && npm run typecheck -w @laycraft/vue",
-    "test": "npm run test -w @laycraft/core && npm run test -w @laycraft/vue",
+    "build": "npm run build -w @ko-kage/laycraft-core && npm run build -w @ko-kage/laycraft-vue",
+    "typecheck": "npm run typecheck -w @ko-kage/laycraft-core && npm run typecheck -w @ko-kage/laycraft-vue",
+    "test": "npm run test -w @ko-kage/laycraft-core && npm run test -w @ko-kage/laycraft-vue",
     "dev": "vite --config examples/basic/vite.config.ts",
     "example:build": "vite build --config examples/basic/vite.config.ts",
     "build:wasm": "node scripts/build-wasm.mjs",

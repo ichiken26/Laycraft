@@ -24,7 +24,7 @@ const engine = useLaycraft<{ label: string }>({
 })
 ```
 
-Import the stylesheet once per application: `import '@laycraft/vue/style.css'`.
+Import the stylesheet once per application: `import '@ko-kage/laycraft-vue/style.css'`.
 
 ## Components and slots
 
@@ -114,7 +114,7 @@ The example uses local object URLs without a server. Configure authentication, v
 Reactive values: `renderOrder`, `ready`, `error`, `objects`, `selectedIds`, `selectedObjects`, `guides`, `canUndo`, `canRedo`, `lastChange`, `world.state`, `viewport.state`. The default Rust/Wasm driver and custom factories initialize asynchronously on client mount. Wait for `ready` before calling edit commands. Outside component setup, call `await engine.initialize()`, then `engine.dispose()` when finished. For a synchronous TypeScript reference driver, explicitly pass `driver: createMemoryDriver`.
 
 ```ts
-import { useLaycraft, createMemoryDriver, createWasmDriverFactory } from '@laycraft/vue'
+import { useLaycraft, createMemoryDriver, createWasmDriverFactory } from '@ko-kage/laycraft-vue'
 
 // Default (Rust/Wasm), initialized on client mount
 const engine = useLaycraft()

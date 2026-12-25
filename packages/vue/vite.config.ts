@@ -8,14 +8,14 @@ export default defineConfig({
   build: {
     lib: { entry: 'src/index.ts', formats: ['es'], fileName: 'index', cssFileName: 'style' },
     rollupOptions: {
-      // The engine (including its Wasm asset) ships in @laycraft/core.
-      external: ['vue', /^@laycraft\/core(\/.*)?$/],
+      // The engine (including its Wasm asset) ships in @ko-kage/laycraft-core.
+      external: ['vue', /^@ko-kage\/laycraft-core(\/.*)?$/],
       output: { assetFileNames: '[name][extname]' },
     },
   },
   test: {
     environment: 'jsdom',
     // Test against live core sources; the build keeps the import external.
-    alias: { '@laycraft/core': fileURLToPath(new URL('../core/src/index.ts', import.meta.url)) },
+    alias: { '@ko-kage/laycraft-core': fileURLToPath(new URL('../core/src/index.ts', import.meta.url)) },
   },
 })

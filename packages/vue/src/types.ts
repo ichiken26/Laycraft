@@ -1,4 +1,4 @@
-import type { DriverFactory, ObjectInput, Point, ViewportOptions, WorldOptions } from '@laycraft/core'
+import type { DriverFactory, ObjectInput, Point, ViewportOptions, WorldOptions } from '@ko-kage/laycraft-core'
 
 export interface LaycraftOptions<T> {
   objects?: ObjectInput<T>[]

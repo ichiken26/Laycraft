@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
-import { LaycraftCanvas, useLaycraft } from '@laycraft/vue'
-import type { AssetUploadHandler, LaycraftObject, ObjectInput } from '@laycraft/vue'
+import { LaycraftCanvas, useLaycraft } from '@ko-kage/laycraft-vue'
+import type { AssetUploadHandler, LaycraftObject, ObjectInput } from '@ko-kage/laycraft-vue'
 import ColorPicker from './ColorPicker.vue'
 
 type TextContent = {

@@ -1,10 +1,10 @@
-# @laycraft/vue
+# @ko-kage/laycraft-vue
 
 Vue 3.5+ adapter for Laycraft. Functional pre-release; not published. Uses Rust/Wasm by default.
 
 ```ts
-import { LaycraftCanvas, useLaycraft } from '@laycraft/vue'
-import '@laycraft/vue/style.css'
+import { LaycraftCanvas, useLaycraft } from '@ko-kage/laycraft-vue'
+import '@ko-kage/laycraft-vue/style.css'
 
 const engine = useLaycraft<{ label: string }>({
   world: { mode: 'infinite' },
@@ -20,6 +20,6 @@ const engine = useLaycraft<{ label: string }>({
 </LaycraftCanvas>
 ```
 
-Use scoped slots to render content and customize controls. Use the composable to edit geometry and state programmatically. The Rust/Wasm driver initializes on client mount. Wait for `engine.ready.value` before editing, or call `await engine.initialize()` outside component setup. Use `createMemoryDriver` explicitly for synchronous/reference use. `createWasmDriverFactory(source)` accepts an optional Wasm URL, bytes, or compiled module for custom hosting or Node. The engine, driver contract and compiled module (`@laycraft/core/engine.wasm`) live in [`@laycraft/core`](../core/README.md), which is installed as a dependency; its API is re-exported from `@laycraft/vue`. Import `@laycraft/vue/style.css` once.
+Use scoped slots to render content and customize controls. Use the composable to edit geometry and state programmatically. The Rust/Wasm driver initializes on client mount. Wait for `engine.ready.value` before editing, or call `await engine.initialize()` outside component setup. Use `createMemoryDriver` explicitly for synchronous/reference use. `createWasmDriverFactory(source)` accepts an optional Wasm URL, bytes, or compiled module for custom hosting or Node. The engine, driver contract and compiled module (`@ko-kage/laycraft-core/engine.wasm`) live in [`@ko-kage/laycraft-core`](../core/README.md), which is installed as a dependency; its API is re-exported from `@ko-kage/laycraft-vue`. Import `@ko-kage/laycraft-vue/style.css` once.
 
 See the [repository documentation](https://github.com/ichiken26/Laycraft/tree/main/docs) for the full API.
