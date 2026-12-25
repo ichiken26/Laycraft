@@ -23,7 +23,7 @@ or a standalone browser-loadable Wasm module.
 ## Core / adapter contract
 
 - `Object` carries only geometry and editing metadata: `id`, `x`, `y`,
-  `width`, `height`, `rotation`, `zIndex`, `locked`, `visible`. Application
+  `width`, `height`, `rotation`, `zIndex`, `locked`, `visible`, optional `groupId`. Application
   `data` stays in the adapter and is associated by ID.
 - All positions are World units. X increases right, Y down. The position
   represents the **unrotated top-left**. Rotation is clockwise degrees around
@@ -41,7 +41,7 @@ or a standalone browser-loadable Wasm module.
   atomically. Near boundaries a rotation/resize can consequently shift the
   center or opposite anchor. Center origin places fixed World edges at
   ±width/2 and ±height/2; top-left origin uses [0, width] × [0, height].
-- Grid snapping affects placement and translation, not rotation or resize.
+- Grid snapping affects placement and translation, not rotation or resize. During drag, rotated bounding edges/centers of stationary visible objects can snap within 6 screen pixels. Guides report accepted snap positions and clear on commit or cancel.
   Rotation snaps only when a gesture supplies an angle step (e.g. 15°).
   Snapping precedes boundary constraints. Alignment/distribution use rotated
   axis-aligned extents, not content geometry.
@@ -127,15 +127,15 @@ let options = OperationOptions::default();
 engine.add(Object {
     id: "object-1".into(),
     x: 40.0, y: 60.0, width: 100.0, height: 50.0,
-    rotation: 0.0, z_index: 0, locked: false, visible: true,
+    rotation: 0.0, z_index: 0, locked: false, visible: true, group_id: None,
 }, options)?;
 
 engine.begin_drag("object-1", Point::new(50.0, 70.0), options)?;
-let preview = engine.update_gesture(Point::new(70.0, 100.0), None)?;
+let _preview = engine.update_gesture(Point::new(70.0, 100.0), None)?;
 engine.end_gesture()?;
 engine.undo()?;
 
-let changes = engine.update_object("object-1", ObjectPatch {
+let _changes = engine.update_object("object-1", ObjectPatch {
     rotation: Some(45.0), ..Default::default()
 }, OperationOptions { snap: false, record_history: false })?;
 # Ok::<(), laycraft_core::EngineError>(())
@@ -146,7 +146,7 @@ let changes = engine.update_object("object-1", ObjectPatch {
 `added` / `updated` contain full geometry objects for affected IDs only;
 `removed` contains deleted IDs. `renderOrder` is a full back-to-front
 ID sequence when the order changes, otherwise null. `selectedIds` always
-contains current selection. `world` and `viewport` are null unless changed;
+contains current selection and `guides` describes active snap lines. `world` and `viewport` are null unless changed;
 `canUndo` / `canRedo` give current history flags. The adapter merges the
 geometry with its own content. To restore a deleted object's content through
 undo, the adapter must preserve corresponding content history itself.
@@ -177,13 +177,27 @@ object. Each completed gesture is one history entry; cancel restores its
 initial state. Selection and viewport operations are not undoable. Commands
 that would mutate the scene, selection, or viewport mid-gesture are rejected.
 
+## Extended driver operations
+
+Flat group membership is an optional string ID; `Group` merges existing
+groups of the target unlocked objects, and `Ungroup` clears membership.
+`Select` supports replace/add/remove/toggle and optional group expansion.
+`SelectIntersecting` uses a separating-axis test for marquee intersection;
+the native `select_rect` method remains full-containment selection.
+`AlignIds` and `DistributeIds` use explicit IDs. Selection commands and
+geometry commands can run in the same atomic batch.
+`update_gesture_with_modifiers` supports dynamic axis lock, aspect lock,
+angle snapping, and snapping overrides. `fit_with_padding` accepts screen
+pixel padding.
+
 ## Scope of this version
 
-This is the native core, not a frontend package or a wasm-bindgen crate.
-Grouping/parent-child transforms, custom pivots, object-to-object snapping
-and guides, animated timelines, collaborative editing, and spatial indexing
-are deliberately left out rather than imposing adapter-specific assumptions.
-The initial history is bounded (100 entries by default) and stores scene
-snapshots; command batches and gesture previews clone scenes. The non-recorded
-single-object patch has a lighter path. Benchmark large scenes before
-introducing incremental indexes or more compact history.
+This native library has no DOM or JavaScript dependencies. The separate
+[Wasm binding](../laycraft-wasm/README.md) implements the Vue driver protocol.
+Hierarchical groups, custom pivots, non-rectangular objects, animated timelines,
+collaborative editing and spatial indexing remain out of scope. History is
+bounded (100 entries by default) and stores scene snapshots. Command batches
+clone scenes; gestures cache initial geometry and stationary snap rectangles,
+then validate and update changed objects only. Non-recorded single-object
+patches avoid whole-scene cloning. Benchmark large scenes before introducing
+spatial indexes or more compact history.

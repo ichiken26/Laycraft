@@ -1,5 +1,5 @@
 use crate::{
-    geometry::{angle, resize_from_pointer, sub},
+    geometry::{angle, js_round, resize_from_pointer, sub},
     history::History,
     *,
 };
@@ -22,7 +22,9 @@ enum GestureKind {
 #[derive(Debug, Clone)]
 struct Gesture {
     before: Scene,
-    ids: Vec<String>,
+    indices: Vec<usize>,
+    drag_bounds: Option<Rect>,
+    stationary: Vec<Rect>,
     pointer: Point,
     kind: GestureKind,
     options: OperationOptions,
@@ -37,6 +39,7 @@ pub struct Engine {
     viewport: Viewport,
     history: History,
     gesture: Option<Gesture>,
+    guides: Vec<Guide>,
 }
 
 impl Engine {
@@ -59,6 +62,7 @@ impl Engine {
             viewport,
             history: History::new(limit),
             gesture: None,
+            guides: Vec::new(),
         })
     }
 
@@ -79,6 +83,15 @@ impl Engine {
     }
     pub fn selected_ids(&self) -> &[String] {
         &self.selected
+    }
+    pub fn guides(&self) -> &[Guide] {
+        &self.guides
+    }
+    pub fn is_transforming(&self) -> bool {
+        self.gesture.is_some()
+    }
+    pub fn metadata_change(&self) -> ChangeSet {
+        self.empty_change()
     }
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
@@ -233,11 +246,14 @@ impl Engine {
         self.ensure_idle()?;
         let before = self.scene.clone();
         let mut next = before.clone();
+        let mut selected = self.selected.clone();
         for command in commands {
-            apply_command(&mut next, &self.selected, command, options)?;
+            apply_command(&mut next, &mut selected, command, options)?;
+            retain_selection(&next, &mut selected);
         }
         validate_scene(&mut next)?;
         self.scene = next;
+        self.selected = selected;
         self.prune_selection();
         if options.record_history {
             self.history.record(before.clone(), self.scene.clone());
@@ -456,6 +472,15 @@ impl Engine {
         ))
     }
     pub fn fit(&mut self) -> Result<ChangeSet> {
+        self.fit_with_padding(0.0)
+    }
+    pub fn fit_with_padding(&mut self, padding: f64) -> Result<ChangeSet> {
+        self.ensure_idle()?;
+        if !padding.is_finite() || padding < 0.0 {
+            return Err(EngineError::Invalid(
+                "padding must be finite and nonnegative",
+            ));
+        }
         let rect = self.world().rect().or_else(|| {
             self.objects()
                 .iter()
@@ -467,8 +492,8 @@ impl Engine {
             return Ok(self.empty_change());
         };
         let mut next = self.viewport;
-        next.zoom = (next.width / rect.width)
-            .min(next.height / rect.height)
+        next.zoom = ((next.width - 2.0 * padding).max(1.0) / rect.width)
+            .min((next.height - 2.0 * padding).max(1.0) / rect.height)
             .clamp(next.min_zoom, next.max_zoom);
         let center = rect.center();
         next.pan_x = next.width / 2.0 - center.x * next.zoom;
@@ -581,18 +606,50 @@ impl Engine {
         if !pointer.is_finite() {
             return Err(EngineError::Invalid("pointer must be finite"));
         }
-        for id in &ids {
-            let o = find(&self.scene, id)?;
-            if o.locked {
-                return Err(EngineError::Locked(id.clone()));
-            }
-            if !o.visible {
-                return Err(EngineError::Invalid("hidden objects cannot be manipulated"));
-            }
-        }
+        let indices = ids
+            .iter()
+            .map(|id| {
+                let index = self
+                    .objects()
+                    .iter()
+                    .position(|o| &o.id == id)
+                    .ok_or_else(|| EngineError::MissingObject(id.clone()))?;
+                let o = &self.objects()[index];
+                if o.locked {
+                    return Err(EngineError::Locked(id.clone()));
+                }
+                if !o.visible {
+                    return Err(EngineError::Invalid("hidden objects cannot be manipulated"));
+                }
+                Ok(index)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (drag_bounds, stationary) = if matches!(kind, GestureKind::Drag) {
+            let bounds = indices
+                .iter()
+                .map(|&i| self.objects()[i].aabb())
+                .reduce(Rect::union);
+            let grid = self.world().grid();
+            let stationary = if grid.enabled && grid.snap {
+                let moving: HashSet<_> = indices.iter().copied().collect();
+                self.objects()
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, o)| o.visible && !moving.contains(i))
+                    .map(|(_, o)| o.aabb())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (bounds, stationary)
+        } else {
+            (None, Vec::new())
+        };
         self.gesture = Some(Gesture {
             before: self.scene.clone(),
-            ids,
+            indices,
+            drag_bounds,
+            stationary,
             pointer,
             kind,
             options,
@@ -603,6 +660,21 @@ impl Engine {
     /// Update a preview from the initial geometry. Rotation tracks successive
     /// angles to cross the ±180° boundary without a visual jump.
     pub fn update_gesture(&mut self, pointer: Point, angle_snap: Option<f64>) -> Result<ChangeSet> {
+        self.update_gesture_with_modifiers(
+            pointer,
+            GestureModifiers {
+                angle_snap,
+                ..Default::default()
+            },
+        )
+    }
+
+    pub fn update_gesture_with_modifiers(
+        &mut self,
+        pointer: Point,
+        modifiers: GestureModifiers,
+    ) -> Result<ChangeSet> {
+        let angle_snap = modifiers.angle_snap;
         if !pointer.is_finite() {
             return Err(EngineError::Invalid("pointer must be finite"));
         }
@@ -612,38 +684,59 @@ impl Engine {
             ));
         }
         let gesture = self.gesture.as_ref().ok_or(EngineError::NoGesture)?;
-        let before = self.scene.clone();
-        let mut next = gesture.before.clone();
+        // The scene cannot be mutated while this gesture is active. Reuse its
+        // initial indices and cached bounds; stage changed objects only.
+        let world = &self.scene.world;
         let mut kind = gesture.kind.clone();
+        let mut guides = Vec::new();
+        let mut candidates = Vec::with_capacity(gesture.indices.len());
         match &mut kind {
             GestureKind::Drag => {
                 let mut delta = sub(pointer, gesture.pointer);
                 if !delta.is_finite() {
                     return Err(EngineError::Invalid("pointer delta overflow"));
                 }
-                let grid = next.world.grid();
-                if gesture.options.snap && grid.enabled && grid.snap {
-                    let anchor = find(&gesture.before, &gesture.ids[0])?;
-                    delta.x = ((anchor.x + delta.x) / grid.size).round() * grid.size - anchor.x;
-                    delta.y = ((anchor.y + delta.y) / grid.size).round() * grid.size - anchor.y;
+                let (move_x, move_y) = if !modifiers.axis_lock {
+                    (true, true)
+                } else if delta.x.abs() >= delta.y.abs() {
+                    delta.y = 0.0;
+                    (true, false)
+                } else {
+                    delta.x = 0.0;
+                    (false, true)
+                };
+                let group = gesture.drag_bounds.expect("nonempty drag");
+                let grid = world.grid();
+                if modifiers.snap.unwrap_or(gesture.options.snap) && grid.enabled && grid.snap {
+                    let threshold = 6.0 / self.viewport.zoom;
+                    for (axis, active, component) in [
+                        (Axis::X, move_x, &mut delta.x),
+                        (Axis::Y, move_y, &mut delta.y),
+                    ] {
+                        if active {
+                            let (adjusted, position) = snap_axis(
+                                group,
+                                &gesture.stationary,
+                                axis,
+                                *component,
+                                grid.size,
+                                threshold,
+                            );
+                            *component = adjusted;
+                            guides.push(Guide { axis, position });
+                        }
+                    }
                 }
                 // Clamp one common delta so multi-selection keeps relative offsets.
                 if matches!(
-                    next.world,
+                    world,
                     World::Fixed {
                         bounds: Bounds::Restrict,
                         ..
                     }
                 ) {
-                    let world = next.world.rect().expect("fixed World");
-                    let group = gesture
-                        .ids
-                        .iter()
-                        .map(|id| find(&gesture.before, id).map(Object::aabb))
-                        .collect::<Result<Vec<_>>>()?
-                        .into_iter()
-                        .reduce(Rect::union)
-                        .expect("nonempty gesture");
+                    let world = world.rect().expect("fixed World");
+                    let before_clamp = delta;
                     delta.x = delta
                         .x
                         .max(world.x - group.x)
@@ -652,15 +745,25 @@ impl Engine {
                         .y
                         .max(world.y - group.y)
                         .min(world.bottom() - group.bottom());
+                    // No guide if the boundary constraint prevented that snap.
+                    guides.retain(|guide| match guide.axis {
+                        Axis::X => (before_clamp.x - delta.x).abs() < 1e-9,
+                        Axis::Y => (before_clamp.y - delta.y).abs() < 1e-9,
+                    });
                 }
-                for id in &gesture.ids {
-                    let o = find_mut(&mut next, id)?;
-                    o.x += delta.x;
-                    o.y += delta.y;
+                if !delta.is_finite() || guides.iter().any(|g| !g.position.is_finite()) {
+                    return Err(EngineError::Invalid("snap overflow"));
+                }
+                for &index in &gesture.indices {
+                    let mut object = gesture.before.objects[index].clone();
+                    object.x += delta.x;
+                    object.y += delta.y;
+                    candidates.push((index, object));
                 }
             }
             GestureKind::Rotate { last_angle, total } => {
-                let o = find_mut(&mut next, &gesture.ids[0])?;
+                let index = gesture.indices[0];
+                let mut o = gesture.before.objects[index].clone();
                 if pointer != o.center() {
                     let current = angle(o.center(), pointer);
                     *total += (current - *last_angle + 180.0).rem_euclid(360.0) - 180.0;
@@ -668,27 +771,47 @@ impl Engine {
                 }
                 o.rotation += *total;
                 if let Some(step) = angle_snap {
-                    o.rotation = (o.rotation / step).round() * step;
+                    o.rotation = js_round(o.rotation / step) * step;
                 }
+                candidates.push((index, o));
             }
             GestureKind::Resize { handle, keep_ratio } => {
-                let o = find_mut(&mut next, &gesture.ids[0])?;
+                let index = gesture.indices[0];
+                let o = &gesture.before.objects[index];
                 let delta = sub(pointer, gesture.pointer);
                 if !delta.is_finite() {
                     return Err(EngineError::Invalid("pointer delta overflow"));
                 }
-                *o = resize_from_pointer(o, *handle, delta, *keep_ratio);
+                let resized = resize_from_pointer(
+                    o,
+                    *handle,
+                    delta,
+                    modifiers.preserve_aspect_ratio.unwrap_or(*keep_ratio),
+                );
+                candidates.push((index, resized));
             }
         }
-        validate_scene(&mut next)?;
-        self.scene = next;
+        // Validate every changed object before committing any of them. A failed
+        // preview leaves all objects, guides, and gesture progress unchanged.
+        for (_, object) in &mut candidates {
+            world.constrain(object)?;
+        }
+        self.guides = guides;
         self.gesture.as_mut().expect("gesture exists").kind = kind;
-        Ok(self.changes(&before, None))
+        let mut change = self.empty_change();
+        for (index, object) in candidates {
+            if self.scene.objects[index] != object {
+                self.scene.objects[index] = object.clone();
+                change.updated.push(object);
+            }
+        }
+        Ok(change)
     }
 
     /// Commit the entire gesture as one undo entry, not one per pointer event.
     pub fn end_gesture(&mut self) -> Result<ChangeSet> {
         let gesture = self.gesture.take().ok_or(EngineError::NoGesture)?;
+        self.guides.clear();
         if gesture.options.record_history {
             self.history.record(gesture.before, self.scene.clone());
         }
@@ -696,6 +819,7 @@ impl Engine {
     }
     pub fn cancel_gesture(&mut self) -> Result<ChangeSet> {
         let gesture = self.gesture.take().ok_or(EngineError::NoGesture)?;
+        self.guides.clear();
         let before = std::mem::replace(&mut self.scene, gesture.before);
         Ok(self.changes(&before, None))
     }
@@ -708,14 +832,7 @@ impl Engine {
         }
     }
     fn prune_selection(&mut self) {
-        let eligible: HashSet<_> = self
-            .scene
-            .objects
-            .iter()
-            .filter(|o| o.visible && !o.locked)
-            .map(|o| o.id.as_str())
-            .collect();
-        self.selected.retain(|id| eligible.contains(id.as_str()));
+        retain_selection(&self.scene, &mut self.selected);
     }
 
     fn empty_change(&self) -> ChangeSet {
@@ -725,6 +842,7 @@ impl Engine {
             removed: vec![],
             render_order: None,
             selected_ids: self.selected.clone(),
+            guides: self.guides.clone(),
             world: None,
             viewport: None,
             can_undo: self.can_undo(),
@@ -834,7 +952,7 @@ fn apply_patch(
 
 fn apply_command(
     scene: &mut Scene,
-    selected: &[String],
+    selected: &mut Vec<String>,
     command: Command,
     options: OperationOptions,
 ) -> Result<()> {
@@ -917,9 +1035,160 @@ fn apply_command(
         Command::SetWorld { world } => {
             world.validate()?;
             scene.world = world;
+            for object in &mut scene.objects {
+                scene.world.constrain(object)?;
+            }
         }
+        Command::RemoveMany { ids } => scene.objects.retain(|o| !ids.contains(&o.id)),
+        Command::Select {
+            ids,
+            mode,
+            expand_groups,
+        } => select_ids(scene, selected, &ids, mode, expand_groups),
+        Command::SelectIntersecting { rect, additive } => {
+            if ![
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                rect.right(),
+                rect.bottom(),
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+                || rect.width < 0.0
+                || rect.height < 0.0
+            {
+                return Err(EngineError::Invalid("invalid selection rectangle"));
+            }
+            let ids: Vec<_> = scene
+                .objects
+                .iter()
+                .filter(|o| o.visible && o.intersects(rect))
+                .map(|o| o.id.clone())
+                .collect();
+            select_ids(
+                scene,
+                selected,
+                &ids,
+                if additive {
+                    SelectionMode::Add
+                } else {
+                    SelectionMode::Replace
+                },
+                true,
+            );
+        }
+        Command::Group { ids, group_id } => {
+            if group_id.trim().is_empty() {
+                return Err(EngineError::Invalid("group ID cannot be empty"));
+            }
+            let matching: Vec<_> = scene
+                .objects
+                .iter()
+                .filter(|o| !o.locked && ids.contains(&o.id))
+                .collect();
+            if matching.len() < 2 {
+                return Err(EngineError::Invalid(
+                    "Grouping requires two unlocked objects",
+                ));
+            }
+            let groups: HashSet<_> = matching.iter().filter_map(|o| o.group_id.clone()).collect();
+            for o in &mut scene.objects {
+                if !o.locked
+                    && (ids.contains(&o.id)
+                        || o.group_id.as_ref().is_some_and(|id| groups.contains(id)))
+                {
+                    o.group_id = Some(group_id.clone());
+                }
+            }
+        }
+        Command::Ungroup { group_id } => {
+            for o in &mut scene.objects {
+                if o.group_id.as_deref() == Some(&group_id) {
+                    o.group_id = None;
+                }
+            }
+        }
+        Command::AlignIds { ids, alignment } => align(scene, &ids, alignment)?,
+        Command::DistributeIds { ids, distribution } => distribute(scene, &ids, distribution)?,
     }
     Ok(())
+}
+
+fn retain_selection(scene: &Scene, selected: &mut Vec<String>) {
+    let eligible: HashSet<_> = scene
+        .objects
+        .iter()
+        .filter(|o| o.visible && !o.locked)
+        .map(|o| o.id.as_str())
+        .collect();
+    selected.retain(|id| eligible.contains(id.as_str()));
+}
+
+fn select_ids(
+    scene: &Scene,
+    selected: &mut Vec<String>,
+    ids: &[String],
+    mode: SelectionMode,
+    expand: bool,
+) {
+    let groups: HashSet<_> = scene
+        .objects
+        .iter()
+        .filter(|o| o.visible && !o.locked && ids.contains(&o.id))
+        .filter_map(|o| o.group_id.as_ref())
+        .collect();
+    if mode == SelectionMode::Replace {
+        selected.clear();
+    }
+    for o in &scene.objects {
+        if !o.visible
+            || o.locked
+            || !(ids.contains(&o.id)
+                || (expand && o.group_id.as_ref().is_some_and(|g| groups.contains(g))))
+        {
+            continue;
+        }
+        match (mode, selected.iter().position(|id| id == &o.id)) {
+            (SelectionMode::Remove | SelectionMode::Toggle, Some(i)) => {
+                selected.remove(i);
+            }
+            (SelectionMode::Remove, None) | (_, Some(_)) => {}
+            (_, None) => selected.push(o.id.clone()),
+        }
+    }
+}
+
+fn snap_axis(
+    group: Rect,
+    stationary: &[Rect],
+    axis: Axis,
+    delta: f64,
+    grid: f64,
+    threshold: f64,
+) -> (f64, f64) {
+    let features = |r: Rect| match axis {
+        Axis::X => [r.x, r.center().x, r.right()],
+        Axis::Y => [r.y, r.center().y, r.bottom()],
+    };
+    let moving = features(group);
+    let mut position = js_round((moving[0] + delta) / grid) * grid;
+    let mut result = position - moving[0];
+    let mut best = threshold;
+    for rect in stationary {
+        for value in features(*rect) {
+            for feature in moving {
+                let distance = (value - feature - delta).abs();
+                if distance < best {
+                    best = distance;
+                    result = value - feature;
+                    position = value;
+                }
+            }
+        }
+    }
+    (result, position)
 }
 
 fn reorder(scene: &mut Scene, id: &str, operation: LayerOperation) -> Result<()> {

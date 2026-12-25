@@ -12,6 +12,7 @@ fn object(id: &str, x: f64, y: f64) -> Object {
         z_index: 0,
         locked: false,
         visible: true,
+        group_id: None,
     }
 }
 fn engine(objects: Vec<Object>) -> Engine {
@@ -443,4 +444,203 @@ fn history_limit_and_redo_invalidation() {
     assert!(e.can_redo());
     e.move_to("a", Point::new(3.0, 0.0), options()).unwrap();
     assert!(!e.can_redo());
+}
+
+#[test]
+fn flat_groups_expand_selection_and_are_undoable() {
+    let mut e = engine(vec![
+        object("a", 0.0, 0.0),
+        object("b", 80.0, 0.0),
+        object("c", 160.0, 0.0),
+    ]);
+    e.execute(
+        Command::Group {
+            ids: vec!["a".into(), "b".into()],
+            group_id: "g".into(),
+        },
+        options(),
+    )
+    .unwrap();
+    e.execute(
+        Command::Select {
+            ids: vec!["a".into()],
+            mode: SelectionMode::Replace,
+            expand_groups: true,
+        },
+        options(),
+    )
+    .unwrap();
+    assert_eq!(e.selected_ids(), &["a", "b"]);
+    e.begin_drag("a", Point::new(0.0, 0.0), options()).unwrap();
+    e.update_gesture(Point::new(20.0, 30.0), None).unwrap();
+    e.end_gesture().unwrap();
+    assert_eq!(e.objects()[1].x, 100.0);
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert!(e.objects().iter().all(|o| o.group_id.is_none()));
+    e.redo().unwrap();
+    assert_eq!(e.objects()[0].group_id.as_deref(), Some("g"));
+    e.execute(
+        Command::Ungroup {
+            group_id: "g".into(),
+        },
+        options(),
+    )
+    .unwrap();
+    e.undo().unwrap();
+    assert_eq!(e.objects()[1].group_id.as_deref(), Some("g"));
+}
+
+#[test]
+fn selection_and_geometry_batch_roll_back_together() {
+    let mut e = engine(vec![object("a", 0.0, 0.0), object("b", 80.0, 0.0)]);
+    let select = Command::Select {
+        ids: vec!["a".into()],
+        mode: SelectionMode::Replace,
+        expand_groups: false,
+    };
+    let invalid = Command::MoveTo {
+        id: "missing".into(),
+        position: Point::new(0.0, 0.0),
+    };
+    assert!(e.batch([select.clone(), invalid], options()).is_err());
+    assert!(e.selected_ids().is_empty());
+    e.batch(
+        [
+            select,
+            Command::Translate {
+                id: "a".into(),
+                delta: Point::new(5.0, 10.0),
+            },
+        ],
+        options(),
+    )
+    .unwrap();
+    assert_eq!(e.selected_ids(), &["a"]);
+    assert_eq!(e.objects()[0].x, 5.0);
+    assert!(e.can_undo());
+}
+
+#[test]
+fn marquee_intersects_rotated_rectangle_not_just_aabb() {
+    let mut o = object("a", 0.0, 0.0);
+    o.rotation = 45.0;
+    let mut e = engine(vec![o]);
+    let rect = Rect {
+        x: 19.0,
+        y: 9.0,
+        width: 2.0,
+        height: 2.0,
+    };
+    e.execute(
+        Command::SelectIntersecting {
+            rect,
+            additive: false,
+        },
+        options(),
+    )
+    .unwrap();
+    assert_eq!(e.selected_ids(), &["a"]);
+    let rect = Rect {
+        x: -1.0,
+        y: -10.0,
+        width: 1.0,
+        height: 1.0,
+    };
+    e.execute(
+        Command::SelectIntersecting {
+            rect,
+            additive: false,
+        },
+        options(),
+    )
+    .unwrap();
+    assert!(e.selected_ids().is_empty());
+}
+
+#[test]
+fn snap_guides_and_axis_lock_are_dynamic_and_clear_on_end() {
+    let world = World::Infinite {
+        origin: Origin::TopLeft,
+        grid: Grid {
+            enabled: true,
+            snap: true,
+            size: 16.0,
+        },
+    };
+    let mut e = Engine::new(
+        world,
+        vec![object("a", 0.0, 0.0), object("b", 100.0, 100.0)],
+        Viewport::default(),
+    )
+    .unwrap();
+    e.begin_drag("a", Point::new(0.0, 0.0), options()).unwrap();
+    let change = e
+        .update_gesture_with_modifiers(
+            Point::new(59.0, 20.0),
+            GestureModifiers {
+                axis_lock: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    close(e.objects()[0].x, 60.0);
+    close(e.objects()[0].y, 0.0);
+    assert_eq!(
+        change.guides,
+        vec![Guide {
+            axis: Axis::X,
+            position: 100.0
+        }]
+    );
+    e.update_gesture_with_modifiers(
+        Point::new(59.0, 20.0),
+        GestureModifiers {
+            snap: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    close(e.objects()[0].x, 59.0);
+    close(e.objects()[0].y, 20.0);
+    assert!(e.guides().is_empty());
+    e.end_gesture().unwrap();
+    assert!(e.guides().is_empty());
+}
+
+#[test]
+fn viewport_fit_padding_and_negative_grid_rounding() {
+    let mut e = Engine::new(
+        fixed(Grid::default()),
+        vec![],
+        Viewport {
+            width: 400.0,
+            height: 200.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    e.fit_with_padding(20.0).unwrap();
+    close(e.viewport().zoom, 1.6);
+    let world = World::Infinite {
+        origin: Origin::TopLeft,
+        grid: Grid {
+            enabled: true,
+            snap: true,
+            size: 16.0,
+        },
+    };
+    let mut e = Engine::new(world, vec![object("a", 0.0, 0.0)], Viewport::default()).unwrap();
+    e.move_to("a", Point::new(-8.0, -24.0), options()).unwrap();
+    assert_eq!((e.objects()[0].x, e.objects()[0].y), (0.0, -16.0));
+}
+
+#[test]
+fn group_patch_distinguishes_absent_null_and_group_id() {
+    let empty: ObjectPatch = serde_json::from_str("{}").unwrap();
+    let clear: ObjectPatch = serde_json::from_str(r#"{"groupId":null}"#).unwrap();
+    let set: ObjectPatch = serde_json::from_str(r#"{"groupId":"g"}"#).unwrap();
+    assert_eq!(empty.group_id, None);
+    assert_eq!(clear.group_id, Some(None));
+    assert_eq!(set.group_id, Some(Some("g".into())));
 }

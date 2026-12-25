@@ -1,0 +1,127 @@
+.laycraft-canvas {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--lc-canvas-background, #f8fafc);
+  outline-offset: -2px;
+}
+.laycraft-editable {
+  touch-action: none;
+  user-select: none;
+}
+.laycraft-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.laycraft-background {
+  position: absolute;
+  pointer-events: none;
+}
+.laycraft-item {
+  position: absolute;
+  transform-origin: center;
+  pointer-events: auto;
+}
+.laycraft-content {
+  width: 100%;
+  height: 100%;
+}
+.laycraft-editable .laycraft-content {
+  cursor: move;
+}
+.laycraft-selection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.laycraft-selection-outline {
+  position: absolute;
+  inset: 0;
+  border: var(--lc-stroke) solid var(--lc-accent, #2563eb);
+}
+.laycraft-handle {
+  position: absolute;
+  width: var(--lc-handle);
+  height: var(--lc-handle);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+.laycraft-handle-default {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: var(--lc-stroke) solid var(--lc-accent, #2563eb);
+  background: white;
+}
+.laycraft-handle-n {
+  top: 0;
+  left: 50%;
+  cursor: ns-resize;
+}
+.laycraft-handle-ne {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+.laycraft-handle-e {
+  top: 50%;
+  left: 100%;
+  cursor: ew-resize;
+}
+.laycraft-handle-se {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+.laycraft-handle-s {
+  top: 100%;
+  left: 50%;
+  cursor: ns-resize;
+}
+.laycraft-handle-sw {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+.laycraft-handle-w {
+  top: 50%;
+  left: 0;
+  cursor: ew-resize;
+}
+.laycraft-handle-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.laycraft-rotate-handle {
+  top: calc(-1 * var(--lc-rotate-offset));
+  left: 50%;
+  cursor: grab;
+}
+.laycraft-rotate-default {
+  border-radius: 50%;
+}
+.laycraft-guide,
+.laycraft-marquee {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+.laycraft-guide-default {
+  width: 100%;
+  height: 100%;
+  background: var(--lc-guide-color, #e11d48);
+}
+.laycraft-marquee {
+  box-sizing: border-box;
+  border: 1px solid var(--lc-accent, #2563eb);
+  background: #2563eb22;
+}

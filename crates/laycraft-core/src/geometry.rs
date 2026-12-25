@@ -89,6 +89,41 @@ impl Object {
             height: bottom - y,
         }
     }
+    /// Separating-axis test against an axis-aligned selection rectangle.
+    pub fn intersects(&self, rect: Rect) -> bool {
+        let a = self.corners();
+        let b = [
+            Point::new(rect.x, rect.y),
+            Point::new(rect.right(), rect.y),
+            Point::new(rect.right(), rect.bottom()),
+            Point::new(rect.x, rect.bottom()),
+        ];
+        let axes = [
+            Point::new(1.0, 0.0),
+            Point::new(0.0, 1.0),
+            rotate_vector(Point::new(1.0, 0.0), self.rotation),
+            rotate_vector(Point::new(0.0, 1.0), self.rotation),
+        ];
+        // Relative projections reduce numerical cancellation for distant objects.
+        let origin = self.center();
+        axes.into_iter().all(|axis| {
+            let project = |corners: &[Point; 4]| {
+                corners
+                    .iter()
+                    .map(|p| {
+                        let p = sub(*p, origin);
+                        p.x * axis.x + p.y * axis.y
+                    })
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), n| {
+                        (min.min(n), max.max(n))
+                    })
+            };
+            let (a_min, a_max) = project(&a);
+            let (b_min, b_max) = project(&b);
+            a_max >= b_min && b_max >= a_min
+        })
+    }
+
     pub fn contains(&self, point: Point) -> bool {
         let p = self.world_to_local(point);
         let epsilon = self.width.max(self.height) * 1e-12;
@@ -146,8 +181,8 @@ impl World {
     pub(crate) fn snap_position(&self, o: &mut Object) {
         let grid = self.grid();
         if grid.enabled && grid.snap {
-            o.x = (o.x / grid.size).round() * grid.size;
-            o.y = (o.y / grid.size).round() * grid.size;
+            o.x = js_round(o.x / grid.size) * grid.size;
+            o.y = js_round(o.y / grid.size) * grid.size;
         }
     }
 }
@@ -207,4 +242,9 @@ pub(crate) fn angle(center: Point, pointer: Point) -> f64 {
     (pointer.y - center.y)
         .atan2(pointer.x - center.x)
         .to_degrees()
+}
+
+/// Match JavaScript Math.round at negative half-grid coordinates.
+pub(crate) fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
 }

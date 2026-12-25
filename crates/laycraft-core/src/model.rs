@@ -19,10 +19,10 @@ impl fmt::Display for EngineError {
             Self::Invalid(reason) => write!(f, "{reason}"),
             Self::MissingObject(id) => write!(f, "unknown object: {id}"),
             Self::DuplicateId(id) => write!(f, "duplicate object ID: {id}"),
-            Self::Locked(id) => write!(f, "object is locked: {id}"),
+            Self::Locked(id) => write!(f, "Locked object cannot be transformed: {id}"),
             Self::GestureActive => write!(f, "a gesture is already active"),
             Self::NoGesture => write!(f, "no active gesture"),
-            Self::OutsideWorld(id) => write!(f, "object cannot fit inside World: {id}"),
+            Self::OutsideWorld(id) => write!(f, "object does not fit restricted World: {id}"),
             Self::Serialization(reason) => write!(f, "invalid scene JSON: {reason}"),
         }
     }
@@ -81,6 +81,9 @@ pub struct Object {
     pub locked: bool,
     #[serde(default = "yes")]
     pub visible: bool,
+    /// Flat group membership; no hierarchy or relative transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 fn yes() -> bool {
     true
@@ -88,8 +91,15 @@ fn yes() -> bool {
 
 impl Object {
     pub fn validate(&self) -> Result<()> {
-        if self.id.is_empty() {
+        if self.id.trim().is_empty() {
             return Err(EngineError::Invalid("object ID cannot be empty"));
+        }
+        if self
+            .group_id
+            .as_ref()
+            .is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(EngineError::Invalid("group ID cannot be empty"));
         }
         if !self.x.is_finite() || !self.y.is_finite() || !self.rotation.is_finite() {
             return Err(EngineError::Invalid(
@@ -123,6 +133,18 @@ pub struct ObjectPatch {
     pub z_index: Option<i32>,
     pub locked: Option<bool>,
     pub visible: Option<bool>,
+    /// Missing = unchanged, null = ungroup, string = group.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_group_patch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub group_id: Option<Option<String>>,
+}
+fn deserialize_group_patch<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 impl ObjectPatch {
     pub(crate) fn changes_transform(&self) -> bool {
@@ -137,6 +159,9 @@ impl ObjectPatch {
             ($($field:ident),*) => { $(if let Some(value) = self.$field { o.$field = value; })* };
         }
         field!(x, y, width, height, rotation, z_index, locked, visible);
+        if let Some(group) = &self.group_id {
+            o.group_id = group.clone();
+        }
     }
     pub(crate) fn between(from: &Object, to: &Object) -> Self {
         macro_rules! field {
@@ -153,6 +178,7 @@ impl ObjectPatch {
             z_index: field!(z_index),
             locked: field!(locked),
             visible: field!(visible),
+            group_id: (from.group_id != to.group_id).then(|| to.group_id.clone()),
         }
     }
 }
@@ -364,6 +390,37 @@ pub enum ResizeHandle {
     Nw,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SelectionMode {
+    Replace,
+    Add,
+    Remove,
+    Toggle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Axis {
+    X,
+    Y,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub axis: Axis,
+    pub position: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GestureModifiers {
+    pub axis_lock: bool,
+    pub preserve_aspect_ratio: Option<bool>,
+    pub angle_snap: Option<f64>,
+    /// Override initial snap option for this pointer event.
+    pub snap: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
@@ -436,6 +493,33 @@ pub enum Command {
     SetWorld {
         world: World,
     },
+    RemoveMany {
+        ids: Vec<String>,
+    },
+    Select {
+        ids: Vec<String>,
+        mode: SelectionMode,
+        expand_groups: bool,
+    },
+    SelectIntersecting {
+        rect: crate::Rect,
+        additive: bool,
+    },
+    Group {
+        ids: Vec<String>,
+        group_id: String,
+    },
+    Ungroup {
+        group_id: String,
+    },
+    AlignIds {
+        ids: Vec<String>,
+        alignment: Alignment,
+    },
+    DistributeIds {
+        ids: Vec<String>,
+        distribution: Distribution,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -447,6 +531,7 @@ pub struct ChangeSet {
     /// Full object ID order only when changed (back to front).
     pub render_order: Option<Vec<String>>,
     pub selected_ids: Vec<String>,
+    pub guides: Vec<Guide>,
     pub world: Option<World>,
     pub viewport: Option<Viewport>,
     pub can_undo: bool,
