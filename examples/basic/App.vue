@@ -13,7 +13,7 @@ const engine = useLaycraft<Content>({
   objects: initial,
   world: { mode: 'fixed', width: 800, height: 600, grid: { enabled: true, size: 16, snap: true } },
 })
-const { ready, canUndo, canRedo } = engine
+const { ready, error, canUndo, canRedo } = engine
 function add() {
   engine.add({
     id: crypto.randomUUID(),
@@ -41,6 +41,8 @@ function add() {
       </template>
     </LaycraftCanvas>
   </div>
+  <p v-else-if="error" role="alert">Engine initialization failed: {{ String(error) }}</p>
+  <p v-else>Loading engine…</p>
 </template>
 <style scoped>
 .content {

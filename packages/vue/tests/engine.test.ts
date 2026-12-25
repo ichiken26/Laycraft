@@ -10,7 +10,7 @@ const object = (id = 'a', x = 10, y = 20): ObjectInput<{ label: string }> => ({
   height: 30,
   data: { label: id },
 })
-const create = () => useLaycraft({ objects: [object(), object('b', 200, 80)] })
+const create = () => useLaycraft({ driver: createMemoryDriver, objects: [object(), object('b', 200, 80)] })
 
 describe('geometry and model bridge', () => {
   it('updates only changed geometry; payload identity is not passed to the driver', async () => {
@@ -82,6 +82,7 @@ describe('geometry and model bridge', () => {
   })
   it('handles fixed centered world bounds including rotation', () => {
     const e = useLaycraft({
+      driver: createMemoryDriver,
       objects: [object()],
       world: { mode: 'fixed', width: 100, height: 100, origin: 'center' },
     })
@@ -97,6 +98,7 @@ describe('geometry and model bridge', () => {
   })
   it('supports snapping and rotated hit testing', () => {
     const e = useLaycraft({
+      driver: createMemoryDriver,
       objects: [object()],
       world: { mode: 'infinite', grid: { enabled: true, size: 16, snap: true } },
     })
@@ -107,7 +109,7 @@ describe('geometry and model bridge', () => {
     expect(e.hitTest({ x: 49, y: 49 })).toBeUndefined()
   })
   it('uses consistent layer ordering, visibility and lock state', () => {
-    const e = useLaycraft({ objects: [object(), object('b')] })
+    const e = useLaycraft({ driver: createMemoryDriver, objects: [object(), object('b')] })
     expect(e.hitTest({ x: 20, y: 30 })).toBe('b')
     e.bringToFront('a')
     expect(e.hitTest({ x: 20, y: 30 })).toBe('a')
@@ -123,7 +125,7 @@ describe('geometry and model bridge', () => {
     expect(e.getObject('b')).toMatchObject({ x: 10, y: 20, locked: true })
   })
   it('selects rectangles, groups, aligns and distributes', () => {
-    const e = useLaycraft({ objects: [object(), object('b', 110, 70), object('c', 240, 100)] })
+    const e = useLaycraft({ driver: createMemoryDriver, objects: [object(), object('b', 110, 70), object('c', 240, 100)] })
     e.selectRect({ x: 0, y: 0, width: 60, height: 60 })
     expect(e.selectedIds.value).toEqual(['a'])
     const group = e.group(['a', 'b'])
@@ -162,6 +164,7 @@ describe('geometry and model bridge', () => {
   })
   it('fits a world and zooms around a stable screen anchor', () => {
     const e = useLaycraft({
+      driver: createMemoryDriver,
       world: { mode: 'fixed', width: 200, height: 100 },
       viewport: { width: 400, height: 200 },
     })
@@ -181,7 +184,7 @@ describe('geometry and model bridge', () => {
     const e = create()
     e.moveTo('a', { x: 44, y: 55 })
     const json = e.exportJSON()
-    const other = useLaycraft<{ label: string }>()
+    const other = useLaycraft<{ label: string }>({ driver: createMemoryDriver })
     other.importJSON(json)
     expect(JSON.parse(other.exportJSON())).toEqual(JSON.parse(json))
     expect(other.canUndo.value).toBe(false)

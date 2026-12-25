@@ -1,16 +1,18 @@
 # Laycraft
 
-A content-agnostic, headless 2D editing engine interface.
+A content-agnostic, headless 2D editing engine.
 
 Laycraft separates the geometry and editing state of a scene from the presentation of its objects. A Vue adapter provides declarative rendering, input handling, reactive state, and a programmatic editing API. The engine never needs to understand the content rendered inside an object.
 
-**Status: adapter preview.** This repository currently implements `@laycraft/vue` with a replaceable driver interface and a provisional TypeScript memory driver. Rust and WebAssembly are not implemented yet. No package has been published.
+**Status: functional pre-release.** `@laycraft/vue` uses the Rust/Wasm engine by default. A TypeScript memory driver remains available as an explicit reference/fallback. No npm package has been published.
 
 ## Development
 
-Requires Node.js 20.19+ (or 22.12+).
+Requires Node.js 20.19+ (or 22.12+), a stable Rust toolchain, the Wasm target, and the pinned wasm-bindgen CLI.
 
 ```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.105 --locked
 npm ci
 npm run typecheck
 npm test
@@ -52,10 +54,14 @@ const objects = ref<LaycraftObject<Content>[]>([
 </template>
 ```
 
-For controlled operations, create an engine through `useLaycraft()` and pass it to `LaycraftCanvas`.
+The Wasm engine initializes asynchronously on client mount; the canvas renders its initial content during SSR without loading Wasm. For programmatic operations, use `useLaycraft()` and pass the engine to `LaycraftCanvas`. Check `ready` before editing; outside Vue setup call `await engine.initialize()` and dispose it when done.
+
+During development, root npm scripts build the Wasm binary and bindings automatically. To try the package in a separate project before publication, run `npm run build` and `npm pack -w @laycraft/vue`, then install the resulting tarball. No Rust toolchain is required by consumers of the built package. `npm run example:build` builds the example against the actual package output, including the standalone Wasm and CSS assets.
 
 - [Vue API and usage](docs/vue.md)
 - [Driver contract and architecture](docs/architecture.md)
+- [Rust Core](crates/laycraft-core/README.md)
+- [Wasm bindings](crates/laycraft-wasm/README.md)
 - [Typed Vue example](examples/basic/App.vue)
 
 ## Scope
@@ -64,6 +70,6 @@ For controlled operations, create an engine through `useLaycraft()` and pass it 
 - Object movement, rotation, resize, grid/edge snapping, layer order, flat groups and alignment
 - Programmatic editing, undo/redo, batch operations, JSON serialization
 - Scoped slots for arbitrary Vue-rendered content and editing controls
-- Replaceable driver, deferred initialization for a future Wasm driver
+- Replaceable driver, lazy Wasm initialization and a geometry-only JS/Wasm protocol
 
-Content rendering, persistence, application data, and animation timing belong to the consumer. The adapter does not provide a native engine or collaborative editing.
+Content rendering, persistence, application data, and animation timing belong to the consumer. The native core is available separately as a Rust crate. Collaboration, hierarchical groups, and animation timelines are not implemented.

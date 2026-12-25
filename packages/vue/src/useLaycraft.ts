@@ -30,6 +30,7 @@ import {
   worldToScreen,
 } from './geometry'
 import { createMemoryDriver } from './memory-driver'
+import { createWasmDriver } from './wasm-driver'
 
 function initState<T>(options: LaycraftOptions<T>): DriverInit {
   return {
@@ -86,24 +87,30 @@ export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
       next.dispose?.()
       return
     }
+    // Accept only a complete, valid initial snapshot; allow initialization
+    // to be retried without retaining a failed native driver.
+    let state: DriverSnapshot
+    try { state = next.snapshot() }
+    catch (error) { next.dispose?.(); throw error }
     driver = next
     errorState.value = null
-    const state = next.snapshot()
     geometry = new Map(state.objects.map((object) => [object.id, object]))
     metadata(state)
     publishObjects()
     readyState.value = true
   }
   publishObjects()
-  if (!options.driver) accept(createMemoryDriver(initial))
+  const factory = options.driver ?? createWasmDriver
+  // The memory driver remains an explicit synchronous fallback/reference.
+  if (factory === createMemoryDriver) accept(createMemoryDriver(initial))
   const initialize = (): Promise<void> => {
     if (disposed) return Promise.reject(new Error('Laycraft is disposed'))
     if (driver) return Promise.resolve()
     if (initialization) return initialization
-    // A custom (possibly Wasm) driver is only initialized on the client mount
-    // or by an explicit initialize() call outside a component.
+    // The Wasm (or custom) driver is initialized on client mount or by an
+    // explicit initialize() call outside a component, never during SSR.
     initialization = Promise.resolve()
-      .then(() => options.driver!(initial))
+      .then(() => factory(initial))
       .then(accept)
       .catch((error) => {
         errorState.value = error

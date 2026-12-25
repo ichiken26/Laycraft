@@ -34,7 +34,7 @@ function pointer(element: Element, type: string, x: number, y: number) {
 }
 describe('Vue canvas', () => {
   it('renders arbitrary slot content and responds to an external engine', async () => {
-    const engine = useLaycraft({ objects: [obj] })
+    const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
     const App = defineComponent({
       setup: () => () =>
         h(
@@ -60,7 +60,7 @@ describe('Vue canvas', () => {
     wrapper.unmount()
   })
   it('commits a pointer drag and cancels edit mode without affecting content', async () => {
-    const engine = useLaycraft({ objects: [obj] })
+    const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
     const editing = ref(true)
     const App = defineComponent({
       setup: () => () =>
@@ -99,6 +99,7 @@ describe('Vue canvas', () => {
           Canvas,
           {
             modelValue: objects.value,
+            driver: createMemoryDriver,
             'onUpdate:modelValue': (value: LaycraftObject<Content>[]) => {
               objects.value = value
             },
@@ -137,4 +138,33 @@ describe('Vue canvas', () => {
     expect(html).toContain('Free content')
     expect(driver).not.toHaveBeenCalled()
   })
+})
+
+it('renders and edits a native Wasm controlled canvas after async initialization', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { resolve } = await import('node:path')
+  const { createWasmDriverFactory } = await import('../src')
+  const bytes = Uint8Array.from(readFileSync(resolve(process.cwd(), 'src/generated/laycraft_wasm_bg.wasm'))).buffer
+  const objects = ref([obj])
+  const App = defineComponent({
+    setup: () => () => h(Canvas, {
+      driver: createWasmDriverFactory(bytes),
+      modelValue: objects.value,
+      'onUpdate:modelValue': (value: LaycraftObject<Content>[]) => { objects.value = value },
+    }, { object: ({ object }: { object: LaycraftObject<Content> }) => object.data.label }),
+  })
+  const wrapper = mount(App, { attachTo: document.body })
+  try {
+    await vi.waitFor(() => expect(wrapper.findComponent(Canvas).emitted('ready')).toBeTruthy())
+    const root = wrapper.get('.laycraft-canvas').element
+    pointer(root, 'pointerdown', 20, 30)
+    pointer(root, 'pointermove', 50, 60)
+    pointer(root, 'pointerup', 50, 60)
+    await nextTick()
+    expect(objects.value[0]?.x).toBe(40)
+    await wrapper.get('.laycraft-canvas').trigger('keydown', { key: 'z', ctrlKey: true })
+    expect(objects.value[0]?.x).toBe(10)
+  } finally {
+    wrapper.unmount()
+  }
 })

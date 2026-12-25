@@ -61,7 +61,22 @@ Events: `update:modelValue` (controlled only), `change` (geometry ChangeSet), `s
 
 ## Composable
 
-Reactive values: `renderOrder`, `ready`, `error`, `objects`, `selectedIds`, `selectedObjects`, `guides`, `canUndo`, `canRedo`, `lastChange`, `world.state`, `viewport.state`. The default driver initializes synchronously; custom factories auto-initialize on client mount. Outside component setup, call `await engine.initialize()`, then `engine.dispose()` when finished.
+Reactive values: `renderOrder`, `ready`, `error`, `objects`, `selectedIds`, `selectedObjects`, `guides`, `canUndo`, `canRedo`, `lastChange`, `world.state`, `viewport.state`. The default Rust/Wasm driver and custom factories initialize asynchronously on client mount. Wait for `ready` before calling edit commands. Outside component setup, call `await engine.initialize()`, then `engine.dispose()` when finished. For a synchronous TypeScript reference driver, explicitly pass `driver: createMemoryDriver`.
+
+```ts
+import { useLaycraft, createMemoryDriver, createWasmDriverFactory } from '@laycraft/vue'
+
+// Default (Rust/Wasm), initialized on client mount
+const engine = useLaycraft()
+
+// Optional synchronous reference driver
+const reference = useLaycraft({ driver: createMemoryDriver })
+
+// Optional explicit Wasm URL or bytes (e.g. custom hosting or Node)
+const custom = useLaycraft({ driver: createWasmDriverFactory('/laycraft_wasm_bg.wasm') })
+```
+
+The compiled Wasm module is shared, but each driver owns its own native engine and history. The first successful initialization determines the module source; separate canvases never share scene state.
 
 | Operation | Methods |
 |---|---|
@@ -96,13 +111,13 @@ const json = engine.exportJSON()
 engine.importJSON(json)
 ```
 
-Use synchronous batches, with options at the batch level. Commands run sequentially in the driver; queries during the callback still read the pre-batch state. Batch supports geometry/object edits and selection, not scene replacement, content edits, history control or viewport commands. A failing command rolls back the default driver batch. Selection, alignment and distribution use IDs; alignment/distribution default to selected IDs.
+Use synchronous batches, with options at the batch level. Commands run sequentially in the driver; queries during the callback still read the pre-batch state. Batch supports geometry/object edits and selection, not scene replacement, content edits, history control or viewport commands. A failing command rolls back the entire batch, including selection and pending payload writes. Selection, alignment and distribution use IDs; alignment/distribution default to selected IDs.
 
 IDs must be unique across the current history. Removed payloads are retained to allow undo/redo; clearing history releases removed payloads. Import/replace starts a new scene. Serialization requires JSON-compatible data; runtime content may contain other JavaScript values but is not guaranteed to round-trip. The scene format is versioned (v1).
 
 ## World and viewport
 
-Fixed worlds have positive width and height, optional centered origin, and a `restrict` (default) or `free` bounds policy. Infinite worlds do not constrain coordinates. Bounds use the rotated rectangle; the preview driver rejects a change atomically if an object is too large to fit a restricted world. Object x/y are the unrotated top-left, rotation is clockwise in degrees about the object center, and positive y points down.
+Fixed worlds have positive width and height, optional centered origin, and a `restrict` (default) or `free` bounds policy. Infinite worlds do not constrain coordinates. Bounds use the rotated rectangle; the native driver rejects a change atomically if an object is too large to fit a restricted world. Object x/y are the unrotated top-left, rotation is clockwise in degrees about the object center, and positive y points down.
 
 ```ts
 engine.world.configure({ mode: 'infinite', origin: 'center' })
