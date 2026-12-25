@@ -32,7 +32,7 @@ or a standalone browser-loadable Wasm module.
 - Width and height are strictly positive; all geometry and viewport numbers
   must be finite. IDs are nonempty and unique. Z indices are signed 32-bit
   integers (the Z dimension is ordering, not depth).
-- Draw back-to-front by ascending `zIndex`, with equal indices preserving
+- Draw back-to-front by descending `zIndex` (lower values are in front), with equal indices preserving
   insertion order (later insertion is on top). `render_order` / changeset
   `renderOrder` report that canonical order. Hit tests are front-to-back and
   use the inverse rotation, not an axis-aligned approximation.
@@ -66,7 +66,7 @@ or a standalone browser-loadable Wasm module.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "world": {
     "mode": "fixed",
     "width": 1920,
@@ -201,3 +201,5 @@ clone scenes; gestures cache initial geometry and stationary snap rectangles,
 then validate and update changed objects only. Non-recorded single-object
 patches avoid whole-scene cloning. Benchmark large scenes before introducing
 spatial indexes or more compact history.
+
+Version 1 scenes are migrated on import to preserve the original stacking order using the version 2 rank convention.

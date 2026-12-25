@@ -158,7 +158,6 @@ it('renders and edits a native Wasm controlled canvas after async initialization
     await vi.waitFor(() => expect(wrapper.findComponent(Canvas).emitted('ready')).toBeTruthy())
     const root = wrapper.get('.laycraft-canvas').element
     pointer(root, 'pointerdown', 20, 30)
-    pointer(root, 'pointermove', 50, 60)
     pointer(root, 'pointerup', 50, 60)
     await nextTick()
     expect(objects.value[0]?.x).toBe(40)
@@ -167,4 +166,90 @@ it('renders and edits a native Wasm controlled canvas after async initialization
   } finally {
     wrapper.unmount()
   }
+})
+
+it('commits a release-only drag and the final release beyond the last move', async () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, { props: { engine }, attachTo: document.body })
+  const root = wrapper.get('.laycraft-canvas').element
+  pointer(root, 'pointerdown', 20, 30)
+  pointer(root, 'pointerup', 200, 230)
+  expect(engine.getObject('a')).toMatchObject({ x: 190, y: 220 })
+  engine.undo()
+  pointer(root, 'pointerdown', 20, 30)
+  pointer(root, 'pointermove', 40, 50)
+  pointer(root, 'pointerup', 80, 90)
+  expect(engine.getObject('a')).toMatchObject({ x: 70, y: 80 })
+  wrapper.unmount()
+})
+
+it('uses layout coordinates over the entire scaled, bordered fixed world', () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj],
+    world: { mode: 'fixed', width: 400, height: 300 },
+    viewport: { width: 400, height: 300 } })
+  const wrapper = mount(Canvas, { props: { engine }, attachTo: document.body })
+  const el = wrapper.get('.laycraft-canvas').element as HTMLElement
+  Object.defineProperties(el, {
+    offsetWidth: { value: 404 }, offsetHeight: { value: 304 },
+    clientLeft: { value: 2 }, clientTop: { value: 2 },
+  })
+  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+    x: 100, y: 50, left: 100, top: 50, right: 908, bottom: 658, width: 808, height: 608,
+    toJSON() { return {} },
+  })
+  pointer(el, 'pointerdown', 144, 114)
+  pointer(el, 'pointerup', 844, 614)
+  expect(engine.getObject('a')).toMatchObject({ x: 360, y: 270 })
+  // Hit the object at the very bottom-right boundary after moving.
+  pointer(el, 'pointerdown', 844, 614)
+  pointer(el, 'pointerup', 144, 114)
+  expect(engine.getObject('a')).toMatchObject({ x: 10, y: 20 })
+  wrapper.unmount()
+})
+
+it('exposes double-click and context menu, leaving slot input events alone', async () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj, { ...obj, id: 'b' }] })
+  const edit = vi.fn()
+  const wrapper = mount(Canvas, {
+    props: { engine, 'onObject-dblclick': edit },
+    slots: { object: () => h('input', { 'data-laycraft-interactive': '' }),
+      'context-menu': () => h('span', 'Custom option') },
+    attachTo: document.body,
+  })
+  const root = wrapper.get('.laycraft-canvas')
+  await root.trigger('dblclick', { clientX: 20, clientY: 30 })
+  expect(edit.mock.calls[0]?.[0]).toMatchObject({ id: 'b' })
+  await wrapper.get('input').trigger('dblclick', { clientX: 20, clientY: 30 })
+  expect(edit).toHaveBeenCalledTimes(1)
+  await root.trigger('contextmenu', { clientX: 20, clientY: 30, button: 2 })
+  expect(wrapper.get('.laycraft-context-menu').text()).toContain('Custom option')
+  await wrapper.get('.laycraft-context-menu button:last-of-type').trigger('click')
+  expect(engine.getObject('b')?.zIndex).toBe(1)
+  expect(engine.hitTest({ x: 20, y: 30 })).toBe('a')
+  expect(wrapper.find('.laycraft-context-menu').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('passes dropped files and transformed world coordinates to the application upload handler', async () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, viewport: { zoom: 2, panX: 100, panY: 40 } })
+  const file = new File(['hello'], 'x.txt', { type: 'text/plain' })
+  const upload = vi.fn(async (_files: File[], p: { x: number; y: number }) => [{ ...obj, ...p }])
+  const wrapper = mount(Canvas, { props: { engine, upload }, attachTo: document.body })
+  const event = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 140, clientY: 100 })
+  Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [file] } })
+  wrapper.get('.laycraft-canvas').element.dispatchEvent(event)
+  await vi.waitFor(() => expect(engine.getObject('a')).toMatchObject({ x: 20, y: 30 }))
+  expect(upload).toHaveBeenCalledWith([file], { x: 20, y: 30 })
+  expect(event.defaultPrevented).toBe(true)
+  expect(engine.canUndo.value).toBe(true)
+  wrapper.unmount()
+})
+
+it('commits a pointer release outside the editor when pointer capture is unavailable', () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, { props: { engine }, attachTo: document.body })
+  pointer(wrapper.get('.laycraft-canvas').element, 'pointerdown', 20, 30)
+  pointer(document.body, 'pointerup', 300, 400)
+  expect(engine.getObject('a')).toMatchObject({ x: 290, y: 390 })
+  wrapper.unmount()
 })

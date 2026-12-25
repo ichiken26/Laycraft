@@ -6,6 +6,7 @@ import { useLaycraft } from './useLaycraft'
 import type { LaycraftEngine } from './useLaycraft'
 import { worldRect } from './geometry'
 import type {
+  AssetUploadHandler,
   ChangeSet,
   DriverFactory,
   Guide,
@@ -27,6 +28,8 @@ const props = withDefaults(
     viewport?: ViewportOptions
     editable?: boolean
     fitOnResize?: boolean
+    upload?: AssetUploadHandler<T>
+    layerLabels?: Partial<Record<LayerAction, string>>
   }>(),
   { editable: true, fitOnResize: false },
 )
@@ -35,6 +38,7 @@ const emit = defineEmits<{
   change: [change: ChangeSet]
   'selection-change': [ids: string[]]
   ready: []
+  'object-dblclick': [object: LaycraftObject<T>, event: MouseEvent]
   error: [error: unknown]
 }>()
 defineSlots<{
@@ -44,6 +48,7 @@ defineSlots<{
   'resize-handle'?(props: { object: LaycraftObject<T>; direction: HandleDirection }): unknown
   'rotate-handle'?(props: { object: LaycraftObject<T> }): unknown
   guide?(props: { guide: Guide }): unknown
+  'context-menu'?(props: { object: LaycraftObject<T>; close: () => void }): unknown
 }>()
 
 // Choose a single owner at creation: controlled model or shared engine.
@@ -107,14 +112,15 @@ const backgroundStyle = computed<CSSProperties>(() => {
 const rootStyle = computed<CSSProperties>(() => ({
   width: typeof props.viewport?.width === 'number' ? px(props.viewport.width) : undefined,
   height: typeof props.viewport?.height === 'number' ? px(props.viewport.height) : undefined,
+}))
+const gridStyle = computed<CSSProperties>(() => ({
   backgroundImage: world.value.grid.enabled
-    ? 'radial-gradient(circle, var(--lc-grid-color, #b9c0ca) 1px, transparent 1px)'
+    ? 'radial-gradient(circle, var(--lc-grid-color, #b9c0ca) var(--lc-stroke), transparent var(--lc-stroke))'
     : undefined,
   backgroundSize:
-    px(world.value.grid.size * viewport.value.zoom) +
-    ' ' +
-    px(world.value.grid.size * viewport.value.zoom),
-  backgroundPosition: px(viewport.value.panX) + ' ' + px(viewport.value.panY),
+    px(world.value.grid.size) + ' ' + px(world.value.grid.size),
+  backgroundPosition: px(-(worldBounds.value?.x ?? -viewport.value.panX / viewport.value.zoom) - world.value.grid.size / 2)
+    + ' ' + px(-(worldBounds.value?.y ?? -viewport.value.panY / viewport.value.zoom) - world.value.grid.size / 2),
 }))
 function guideStyle(guide: Guide): CSSProperties {
   const p = engine.viewport.worldToScreen({ x: guide.position, y: guide.position })
@@ -181,12 +187,13 @@ watch(engine.error, (error) => {
   if (error) emit('error', error)
 })
 let measured = false
+let measurePending = false
 function measure() {
   if (!root.value || !ready.value) return
   const { clientWidth: width, clientHeight: height } = root.value
   if (width <= 0 || height <= 0) return
   if (viewport.value.width !== width || viewport.value.height !== height) {
-    finish(undefined, true)
+    if (interaction) { measurePending = true; return }
     engine.viewport.resize(width, height)
     if (props.fitOnResize) engine.viewport.fit()
   } else if (!measured && props.fitOnResize) engine.viewport.fit()
@@ -200,6 +207,11 @@ onMounted(() => {
   }
   measure()
   if (ready.value) emit('ready')
+  window.addEventListener('pointermove', outsidePointerMove)
+  window.addEventListener('pointerup', outsidePointerUp)
+  window.addEventListener('pointercancel', outsidePointerCancel)
+  window.addEventListener('blur', cancelPointer)
+  window.addEventListener('pointerdown', outsideMenu, true)
 })
 watch(ready, async (value, old) => {
   if (!value || old) return
@@ -219,18 +231,25 @@ watch(ready, async (value, old) => {
   measure()
   emit('ready')
 })
-function screenPoint(event: PointerEvent | WheelEvent): Point {
-  const r = root.value!.getBoundingClientRect()
-  return { x: event.clientX - r.left, y: event.clientY - r.top }
+function screenPoint(event: MouseEvent): Point {
+  const el = root.value!
+  const r = el.getBoundingClientRect()
+  // DOMRect is in visual pixels; the viewport uses layout/client pixels.
+  const sx = el.offsetWidth > 0 && r.width > 0 ? r.width / el.offsetWidth : 1
+  const sy = el.offsetHeight > 0 && r.height > 0 ? r.height / el.offsetHeight : 1
+  return { x: (event.clientX - r.left) / sx - el.clientLeft,
+    y: (event.clientY - r.top) / sy - el.clientTop }
 }
-function point(event: PointerEvent): Point {
+function point(event: MouseEvent): Point {
   return engine.viewport.screenToWorld(screenPoint(event))
 }
 type Interaction =
-  | { kind: 'transform'; pointer: number }
+  | { kind: 'transform'; pointer: number; last: Point }
   | { kind: 'pan'; pointer: number; last: Point }
-  | { kind: 'marquee'; pointer: number; start: Point; additive: boolean }
+  | { kind: 'marquee'; pointer: number; start: Point; additive: boolean; last: Point }
 let interaction: Interaction | undefined
+const interactive = (target: EventTarget | null) =>
+  target instanceof Element && !!target.closest('[data-laycraft-interactive]')
 let spaceDown = false
 const marquee = shallowRef<Rect>()
 const marqueeStyle = computed<CSSProperties>(() =>
@@ -247,65 +266,71 @@ function pointerDown(event: PointerEvent) {
   if (
     !ready.value ||
     !props.editable ||
+    uploading.value ||
     interaction ||
     !root.value ||
-    ![0, 1].includes(event.button)
+    ![0, 1].includes(event.button) ||
+    interactive(event.target)
   )
     return
+  closeMenu()
+  const start = screenPoint(event)
+  const worldPoint = engine.viewport.screenToWorld(start)
   const target = event.target instanceof Element ? event.target : undefined
   const handle = target?.closest<HTMLElement>('[data-laycraft-handle]')
   const id = handle?.dataset.laycraftObject
   root.value.focus({ preventScroll: true })
   if (event.button === 1 || spaceDown) {
-    interaction = { kind: 'pan', pointer: event.pointerId, last: screenPoint(event) }
+    interaction = { kind: 'pan', pointer: event.pointerId, last: start }
   } else if (handle && id) {
     const direction = handle.dataset.laycraftHandle
     engine.beginTransform({
       kind: direction === 'rotate' ? 'rotate' : 'resize',
       id,
-      point: point(event),
+      point: worldPoint,
       direction: direction === 'rotate' ? undefined : (direction as HandleDirection),
     })
-    interaction = { kind: 'transform', pointer: event.pointerId }
+    interaction = { kind: 'transform', pointer: event.pointerId, last: start }
   } else {
-    const hit = engine.hitTest(point(event))
+    const hit = engine.hitTest(worldPoint)
     const modifier = event.shiftKey || event.ctrlKey || event.metaKey
     if (hit) {
       if (modifier) engine.select(hit, 'toggle')
       else if (!selectedSet.value.has(hit)) engine.select(hit)
       const object = engine.getObject(hit)
       if (!modifier && object && !object.locked) {
-        engine.beginTransform({ kind: 'move', id: hit, point: point(event) })
-        interaction = { kind: 'transform', pointer: event.pointerId }
+        engine.beginTransform({ kind: 'move', id: hit, point: worldPoint })
+        interaction = { kind: 'transform', pointer: event.pointerId, last: start }
       }
     } else {
       if (!modifier) engine.clearSelection()
-      const start = screenPoint(event)
-      interaction = { kind: 'marquee', pointer: event.pointerId, start, additive: modifier }
+      interaction = { kind: 'marquee', pointer: event.pointerId, start, last: start, additive: modifier }
       marquee.value = { ...start, width: 0, height: 0 }
     }
   }
   event.preventDefault()
-  if (interaction) root.value.setPointerCapture?.(event.pointerId)
+  if (interaction) {
+    try { root.value.setPointerCapture?.(event.pointerId) } catch { /* window listeners are the fallback */ }
+  }
 }
 function pointerMove(event: PointerEvent) {
-  if (!interaction || interaction.pointer !== event.pointerId) return
-  if (interaction.kind === 'transform') {
+  const active = interaction
+  if (!active || active.pointer !== event.pointerId) return
+  const p = screenPoint(event)
+  if (p.x === active.last.x && p.y === active.last.y) return
+  if (active.kind === 'transform') {
     try {
-      engine.updateTransform(point(event), {
+      engine.updateTransform(engine.viewport.screenToWorld(p), {
         preserveAspectRatio: event.shiftKey,
         axisLock: event.shiftKey,
       })
     } catch (error) {
       emit('error', error)
     }
-  } else if (interaction.kind === 'pan') {
-    const p = screenPoint(event)
-    engine.viewport.panBy(p.x - interaction.last.x, p.y - interaction.last.y)
-    interaction.last = p
+  } else if (active.kind === 'pan') {
+    engine.viewport.panBy(p.x - active.last.x, p.y - active.last.y)
   } else {
-    const p = screenPoint(event),
-      s = interaction.start
+    const s = active.start
     marquee.value = {
       x: Math.min(s.x, p.x),
       y: Math.min(s.y, p.y),
@@ -313,10 +338,14 @@ function pointerMove(event: PointerEvent) {
       height: Math.abs(p.y - s.y),
     }
   }
+  active.last = p
   event.preventDefault()
 }
 function finish(event?: PointerEvent, cancel = false) {
   if (!interaction || (event && interaction.pointer !== event.pointerId)) return
+  // Fast gestures may deliver only down/up, or an up beyond the last move.
+  // Apply the release position synchronously before committing history.
+  if (event && !cancel) pointerMove(event)
   const active = interaction
   interaction = undefined
   if (active.kind === 'transform' && ready.value) engine.endTransform(cancel)
@@ -336,6 +365,110 @@ function finish(event?: PointerEvent, cancel = false) {
   marquee.value = undefined
   if (root.value?.hasPointerCapture?.(active.pointer))
     root.value.releasePointerCapture(active.pointer)
+  if (measurePending) {
+    measurePending = false
+    measure()
+  }
+}
+function pointerUp(event: PointerEvent) { finish(event) }
+function pointerCancel(event: PointerEvent) { finish(event, true) }
+// Normal captured events are handled on the root. Only use the window
+// fallback when events are delivered somewhere else, avoiding duplicate layout reads.
+function outsideCanvas(event: PointerEvent) {
+  return !(event.target instanceof Node) || !root.value?.contains(event.target)
+}
+function outsidePointerMove(event: PointerEvent) { if (outsideCanvas(event)) pointerMove(event) }
+function outsidePointerUp(event: PointerEvent) { if (outsideCanvas(event)) pointerUp(event) }
+function outsidePointerCancel(event: PointerEvent) { if (outsideCanvas(event)) pointerCancel(event) }
+function cancelPointer() { finish(undefined, true); spaceDown = false }
+function lostCapture(event: PointerEvent) {
+  if (event.target === root.value) finish(event, true)
+}
+
+type LayerAction = 'front' | 'forward' | 'backward' | 'back'
+const layerActions: { action: LayerAction; label: string }[] = [
+  { action: 'front', label: 'Bring to front' },
+  { action: 'forward', label: 'Bring forward' },
+  { action: 'backward', label: 'Send backward' },
+  { action: 'back', label: 'Send to back' },
+]
+const menu = shallowRef<{ id: string; point: Point }>()
+const menuEl = ref<HTMLElement>()
+const menuObject = computed(() => menu.value && engine.getObject(menu.value.id))
+const menuStyle = computed(() => ({ left: px(menu.value?.point.x ?? 0), top: px(menu.value?.point.y ?? 0) }))
+function closeMenu() { menu.value = undefined }
+function closeMenuAndFocus() { closeMenu(); root.value?.focus({ preventScroll: true }) }
+function outsideMenu(event: PointerEvent) {
+  if (menu.value && event.target instanceof Node && !menuEl.value?.contains(event.target)) closeMenu()
+}
+function doubleClick(event: MouseEvent) {
+  if (!props.editable || !ready.value || interactive(event.target)) return
+  const id = engine.hitTest(point(event))
+  const object = id && engine.getObject(id)
+  if (object && !object.locked) emit('object-dblclick', object, event)
+}
+async function contextMenu(event: MouseEvent) {
+  if (!props.editable || !ready.value || interactive(event.target) || interaction) return
+  const id = engine.hitTest(point(event))
+  if (!id) { closeMenu(); return }
+  event.preventDefault()
+  engine.select(id, 'replace', false)
+  const p = screenPoint(event)
+  menu.value = { id, point: p }
+  await nextTick()
+  if (!menuEl.value || !root.value || menu.value?.id !== id) return
+  const el = menuEl.value
+  menu.value = { id, point: {
+    x: Math.max(0, Math.min(p.x, root.value.clientWidth - el.offsetWidth)),
+    y: Math.max(0, Math.min(p.y, root.value.clientHeight - el.offsetHeight)),
+  } }
+  el.focus({ preventScroll: true })
+}
+function changeLayer(action: LayerAction) {
+  const id = menu.value?.id
+  if (!id) return
+  try {
+    const actions = { front: engine.bringToFront, forward: engine.bringForward,
+      backward: engine.sendBackward, back: engine.sendToBack }
+    actions[action](id)
+  } catch (error) { emit('error', error) }
+  closeMenuAndFocus()
+}
+watch(menuObject, (object) => { if (!object) closeMenu() })
+
+const draggingFiles = ref(false)
+const uploading = ref(false)
+let mounted = true
+function hasFiles(event: DragEvent) {
+  return event.dataTransfer?.types.includes('Files') || !!event.dataTransfer?.files.length
+}
+function dragOver(event: DragEvent) {
+  if (!props.editable || !props.upload || !hasFiles(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = uploading.value ? 'none' : 'copy'
+  draggingFiles.value = !uploading.value
+}
+function dragLeave(event: DragEvent) {
+  if (!(event.relatedTarget instanceof Node) || !root.value?.contains(event.relatedTarget))
+    draggingFiles.value = false
+}
+async function drop(event: DragEvent) {
+  if (!props.editable || !props.upload || !hasFiles(event)) return
+  event.preventDefault()
+  draggingFiles.value = false
+  if (!ready.value || uploading.value || interaction) return
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (!files.length) return
+  closeMenu()
+  uploading.value = true
+  try {
+    const inputs = await props.upload(files, point(event))
+    if (mounted && ready.value && inputs?.length) {
+      engine.batch(() => inputs.forEach((input) => engine.add(input)))
+    }
+  } catch (error) {
+    if (mounted) emit('error', error)
+  } finally { uploading.value = false }
 }
 function wheel(event: WheelEvent) {
   if (!props.editable || !ready.value || interaction || (!event.ctrlKey && !event.metaKey)) return
@@ -420,12 +553,20 @@ watch(
     if (!value) {
       finish(undefined, true)
       spaceDown = false
+      closeMenu()
+      draggingFiles.value = false
     }
   },
 )
 onBeforeUnmount(() => {
+  mounted = false
   finish(undefined, true)
   observer?.disconnect()
+  window.removeEventListener('pointermove', outsidePointerMove)
+  window.removeEventListener('pointerup', outsidePointerUp)
+  window.removeEventListener('pointercancel', outsidePointerCancel)
+  window.removeEventListener('blur', cancelPointer)
+  window.removeEventListener('pointerdown', outsideMenu, true)
 })
 </script>
 
@@ -439,16 +580,21 @@ onBeforeUnmount(() => {
     :aria-label="editable ? '2D editing canvas' : '2D canvas'"
     @pointerdown="pointerDown"
     @pointermove="pointerMove"
-    @pointerup="finish($event)"
-    @pointercancel="finish($event, true)"
-    @lostpointercapture="finish($event, true)"
+    @pointerup="pointerUp"
+    @pointercancel="pointerCancel"
+    @lostpointercapture="lostCapture"
+    @dblclick="doubleClick"
+    @contextmenu="contextMenu"
+    @dragover="dragOver"
+    @dragleave="dragLeave"
+    @drop="drop"
     @wheel="wheel"
     @keydown="keyboard"
     @keyup.space="spaceDown = false"
     @blur="spaceDown = false"
   >
     <div class="laycraft-world" :style="worldStyle">
-      <div class="laycraft-background" :style="backgroundStyle">
+      <div class="laycraft-background" :class="{ 'laycraft-fixed-background': world.mode === 'fixed' }" :style="[backgroundStyle, gridStyle]">
         <slot name="background" :world="world" />
       </div>
       <LaycraftItem
@@ -507,6 +653,18 @@ onBeforeUnmount(() => {
         <slot name="guide" :guide="guide"><div class="laycraft-guide-default" /></slot>
       </div>
       <div v-if="marquee" class="laycraft-marquee" :style="marqueeStyle" />
+      <div v-if="draggingFiles || uploading" class="laycraft-drop-overlay" role="status">
+        {{ uploading ? 'Uploading…' : 'Drop files here' }}
+      </div>
+      <div v-if="menu && menuObject" ref="menuEl" class="laycraft-context-menu"
+        :style="menuStyle" data-laycraft-interactive tabindex="-1"
+        aria-label="Object options" @contextmenu.prevent @keydown.esc.stop="closeMenuAndFocus">
+        <button v-for="item in layerActions" :key="item.action" type="button"
+          class="laycraft-menu-action" @click="changeLayer(item.action)">
+          {{ layerLabels?.[item.action] ?? item.label }}
+        </button>
+        <slot name="context-menu" :object="menuObject" :close="closeMenu" />
+      </div>
     </template>
   </div>
 </template>

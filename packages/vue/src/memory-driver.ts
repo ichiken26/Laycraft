@@ -42,7 +42,7 @@ type Gesture = {
 const clone = <T>(value: T): T => structuredClone(value)
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const geometry = (g: Geometry) => toGeometry({ ...g, data: undefined })
-const ordered = (objects: Geometry[]) => [...objects].sort((a, b) => a.zIndex - b.zIndex)
+const ordered = (objects: Geometry[]) => [...objects].sort((a, b) => b.zIndex - a.zIndex)
 const HISTORIC = new Set([
   'add',
   'remove',
@@ -307,7 +307,7 @@ export function createMemoryDriver(init: DriverInit): LaycraftDriver {
               : clamp(index + (command.action === 'forward' ? 1 : -1), 0, sorted.length - 1)
         const [item] = sorted.splice(index, 1)
         sorted.splice(next, 0, item!)
-        const indices = new Map(sorted.map((g, i) => [g.id, i]))
+        const indices = new Map(sorted.map((g, i) => [g.id, sorted.length - 1 - i]))
         objects = objects.map((g) => ({ ...g, zIndex: indices.get(g.id)! }))
         break
       }

@@ -33,7 +33,7 @@ content by object ID and merges it with geometry for rendering and export.
 A factory may asynchronously return a driver. Its initial snapshot contains
 the authoritative geometry and metadata. Subsequent synchronous dispatches
 return only upserted/removed geometry and current metadata, including
-canonical back-to-front render order, guides, selection and history flags.
+canonical back-to-front render order (descending layer rank, 0 frontmost after normalization), guides, selection and history flags.
 Wasm calls serialize native structs directly to JavaScript objects, not JSON
 strings. The binding caches the render order and invalidates it only on a
 native order change. All geometry calculations and history for the Wasm driver

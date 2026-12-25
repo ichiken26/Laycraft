@@ -12,6 +12,7 @@ export interface Geometry extends Rect {
   id: string
   /** Clockwise degrees around the rectangle center. */
   rotation: number
+  /** Layer rank: 0 is frontmost after reordering; lower values draw in front. */
   zIndex: number
   locked: boolean
   visible: boolean
@@ -148,7 +149,13 @@ export interface LaycraftOptions<T> {
 }
 
 export interface SceneDocument<T> {
-  version: 1
+  version: 2
   world: World
   objects: LaycraftObject<T>[]
 }
+
+/** Upload destination and content mapping belong to the application. */
+export type AssetUploadHandler<T> = (
+  files: File[],
+  worldPoint: Point,
+) => Promise<ObjectInput<T>[] | void> | ObjectInput<T>[] | void
