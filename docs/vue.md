@@ -28,7 +28,7 @@ Import the stylesheet once per application: `import '@laycraft/vue/style.css'`.
 
 ## Components and slots
 
-`LaycraftCanvas` accepts `modelValue`, `engine`, `driver`, `world`, `viewport`, `editable` (default true), and `fitOnResize` (default false). Set an explicit container height. In controlled mode numeric viewport dimensions also become CSS dimensions; measured viewport size follows the container. In shared mode size the element using CSS. Fit changes only the viewport, not the world or objects.
+`LaycraftCanvas` accepts `modelValue`, `engine`, `driver`, `world`, `viewport`, `editable` (default true), `fitOnResize` (default false), `upload`, and `layerLabels`. Set an explicit container height. In controlled mode numeric viewport dimensions also become CSS dimensions; measured viewport size follows the container. In shared mode size the element using CSS. Fit changes only the viewport, not the world or objects.
 
 ```vue
 <LaycraftCanvas :engine="engine" :editable="editing" fit-on-resize>
@@ -57,7 +57,57 @@ The surrounding components in this example are consumer-defined. Default selecti
 
 `LaycraftItem` is also exported as a low-level presentational wrapper for custom rendering. It accepts `object`, `selected`, default and `overlay` slots, and does not attach an engine or handle gestures by itself.
 
-Events: `update:modelValue` (controlled only), `change` (geometry ChangeSet), `selection-change` (IDs), `ready`, and `error`. Content replacement emits a controlled model update even though it is not a geometry command. In shared mode subscribe to the reactive objects ref.
+Events: `update:modelValue` (controlled only), `change` (geometry ChangeSet), `selection-change` (IDs), `object-dblclick` (object, MouseEvent), `ready`, and `error`. Content replacement emits a controlled model update even though it is not a geometry command. In shared mode subscribe to the reactive objects ref.
+
+## Editing content and layers
+
+Right-click an object to move it to the front, forward one layer, backward one layer or to the back. Lower `zIndex` means closer to the front, and every layer action normalizes all ranks to contiguous integers (front = 0). `renderOrder` is still back-to-front; equal indices draw later objects above earlier ones. CSS stacking is handled separately by the canvas. If supplying a raw pre-v2 object array rather than importing versioned JSON, migrate its indices before passing it to the engine.
+
+The default menu is geometry-only; extend it via the `context-menu` slot with any content-specific controls. Double-click emits the hit object, allowing applications to choose which content can be edited. Mark inputs and other interactive slot elements with `data-laycraft-interactive` so pointer gestures do not interfere.
+
+```vue
+<LaycraftCanvas :engine="engine" @object-dblclick="editContent">
+  <template #object="{ object }">
+    <input v-if="editingId === object.id" data-laycraft-interactive
+      :value="object.data.text"
+      @change="engine.updateData(object.id, { ...object.data, text: $event.target.value })" />
+    <Content v-else :data="object.data" />
+  </template>
+  <template #context-menu="{ object, close }">
+    <ContentSettings :object="object" @done="close()" />
+  </template>
+</LaycraftCanvas>
+```
+
+The [basic example](../examples/basic/App.vue) demonstrates editable text and transparent rectangles, font size, color palettes and HEX fields for text, background and borders. These data types and presentation choices are deliberately application-defined rather than part of the Rust engine.
+
+## File drop and custom uploads
+
+Pass an `AssetUploadHandler<T>` to `upload` to accept file drops. It receives all dropped `File` objects and the drop point in World coordinates. Return object inputs to add them together as one undoable operation, or return nothing if the application handles placement itself. The adapter never chooses an upload endpoint or sends files by itself. Errors are emitted through `error`.
+
+```ts
+const upload: AssetUploadHandler<{ src: string }> = async (files, point) => {
+  const form = new FormData()
+  files.forEach(file => form.append('files', file))
+  const response = await fetch(applicationUploadUrl, { method: 'POST', body: form })
+  if (!response.ok) throw new Error('Upload failed')
+  const urls: string[] = await response.json() // Application-defined response contract
+  return urls.map((src, index) => ({
+    id: crypto.randomUUID(),
+    x: point.x + index * 20,
+    y: point.y + index * 20,
+    width: 160,
+    height: 100,
+    data: { src },
+  }))
+}
+```
+
+```vue
+<LaycraftCanvas :engine="engine" :upload="upload" />
+```
+
+The example uses local object URLs without a server. Configure authentication, validation, storage, and cleanup in the application. The adapter prevents overlapping uploads and ignores a completed upload after unmount. For permanent storage, use persistent URLs in your object payload.
 
 ## Composable
 
@@ -113,7 +163,7 @@ engine.importJSON(json)
 
 Use synchronous batches, with options at the batch level. Commands run sequentially in the driver; queries during the callback still read the pre-batch state. Batch supports geometry/object edits and selection, not scene replacement, content edits, history control or viewport commands. A failing command rolls back the entire batch, including selection and pending payload writes. Selection, alignment and distribution use IDs; alignment/distribution default to selected IDs.
 
-IDs must be unique across the current history. Removed payloads are retained to allow undo/redo; clearing history releases removed payloads. Import/replace starts a new scene. Serialization requires JSON-compatible data; runtime content may contain other JavaScript values but is not guaranteed to round-trip. The scene format is versioned (v1).
+IDs must be unique across the current history. Removed payloads are retained to allow undo/redo; clearing history releases removed payloads. Import/replace starts a new scene. Serialization requires JSON-compatible data; runtime content may contain other JavaScript values but is not guaranteed to round-trip. The scene format is versioned (v2). v1 imports are automatically migrated to preserve their visual layer order.
 
 ## World and viewport
 

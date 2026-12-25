@@ -882,7 +882,7 @@ impl Engine {
 fn ordered(scene: &Scene) -> Vec<&Object> {
     let mut objects: Vec<_> = scene.objects.iter().collect();
     // Stable sort: later insertion draws above earlier insertion at equal z.
-    objects.sort_by_key(|o| o.z_index);
+    objects.sort_by_key(|o| std::cmp::Reverse(o.z_index));
     objects
 }
 fn find<'a>(scene: &'a Scene, id: &str) -> Result<&'a Object> {
@@ -900,7 +900,17 @@ fn find_mut<'a>(scene: &'a mut Scene, id: &str) -> Result<&'a mut Object> {
         .ok_or_else(|| EngineError::MissingObject(id.into()))
 }
 fn validate_scene(scene: &mut Scene) -> Result<()> {
-    if scene.version != 1 {
+    // v1 used larger indices in front. Preserve its visual stacking on import.
+    if scene.version == 1 {
+        let mut indices: Vec<_> = (0..scene.objects.len()).collect();
+        indices.sort_by_key(|&i| scene.objects[i].z_index);
+        for (rank, index) in indices.into_iter().rev().enumerate() {
+            scene.objects[index].z_index =
+                i32::try_from(rank).map_err(|_| EngineError::Invalid("too many layers"))?;
+        }
+        scene.version = 2;
+    }
+    if scene.version != 2 {
         return Err(EngineError::Invalid("unsupported scene version"));
     }
     scene.world.validate()?;
@@ -1203,14 +1213,12 @@ fn reorder(scene: &mut Scene, id: &str, operation: LayerOperation) -> Result<()>
         LayerOperation::BringForward => (index + 1).min(order.len() - 1),
         LayerOperation::SendBackward => index.saturating_sub(1),
     };
-    if index == target {
-        return Ok(());
-    }
     let id = order.remove(index);
     order.insert(target, id);
     // Re-rank on explicit reorder. No overflow at i32 extremes and equal-z ties are unambiguous.
     let ranks: HashMap<_, _> = order
         .into_iter()
+        .rev()
         .enumerate()
         .map(|(i, id)| (id, i))
         .collect();

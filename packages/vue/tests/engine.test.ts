@@ -220,3 +220,21 @@ describe('geometry and model bridge', () => {
     expect(e.ready.value).toBe(false)
   })
 })
+
+it('uses descending layer order, preserves unchanged records, and migrates v1 scenes', () => {
+  const e = useLaycraft({ driver: createMemoryDriver, objects: [
+    { ...object('a'), zIndex: 200 }, { ...object('b'), zIndex: 100 }, { ...object('c'), zIndex: -100 },
+  ] })
+  expect(e.renderOrder.value).toEqual(['a', 'b', 'c'])
+  const c = e.getObject('c')
+  e.moveTo('a', { x: 12, y: 25 })
+  expect(e.getObject('c')).toBe(c)
+  e.bringForward('b')
+  expect(e.getObject('b')?.zIndex).toBe(0)
+  e.sendBackward('b')
+  expect(e.getObject('b')?.zIndex).toBe(1)
+  const doc = JSON.parse(e.exportJSON())
+  e.importJSON(JSON.stringify({ ...doc, version: 1 }))
+  expect(e.renderOrder.value).toEqual(['c', 'b', 'a'])
+  expect(JSON.parse(e.exportJSON()).version).toBe(2)
+})

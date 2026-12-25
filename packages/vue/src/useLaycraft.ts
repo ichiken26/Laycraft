@@ -6,6 +6,7 @@ import type {
   Distribution,
   DriverInit,
   DriverSnapshot,
+  Geometry,
   GeometryPatch,
   LaycraftDriver,
   LaycraftObject,
@@ -40,6 +41,8 @@ function initState<T>(options: LaycraftOptions<T>): DriverInit {
   }
 }
 
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i])
+
 /** Vue state/command bridge. Content never crosses the driver boundary. */
 export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
   const initial = initState(options)
@@ -51,7 +54,7 @@ export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
   const renderOrder = shallowRef(
     initial.objects
       .slice()
-      .sort((a, b) => a.zIndex - b.zIndex)
+      .sort((a, b) => b.zIndex - a.zIndex)
       .map((g) => g.id),
   )
   const worldState = shallowRef<World>(initial.world)
@@ -67,15 +70,25 @@ export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
   let disposed = false
   let sequence = 0
   let queued: { commands: Command[]; payloads: Map<string, T> } | undefined
+  // Reuse unchanged records so pointer updates do not recreate every slot's props.
+  let recordCache = new Map<string, { geometry: Geometry; record: LaycraftObject<T> }>()
   const publishObjects = () => {
+    const previous = recordCache
+    recordCache = new Map()
     records.value = [...payloads.keys()].flatMap((id) => {
       const object = geometry.get(id)
-      return object ? [{ ...object, data: payloads.get(id) as T }] : []
+      if (!object) return []
+      const data = payloads.get(id) as T
+      const cached = previous.get(id)
+      const record = cached?.geometry === object && Object.is(cached.record.data, data)
+        ? cached.record : { ...object, data }
+      recordCache.set(id, { geometry: object, record })
+      return [record]
     })
   }
   const metadata = (state: Omit<DriverSnapshot, 'objects'>) => {
-    selection.value = [...state.selectedIds]
-    renderOrder.value = [...state.renderOrder]
+    if (!sameIds(selection.value, state.selectedIds)) selection.value = [...state.selectedIds]
+    if (!sameIds(renderOrder.value, state.renderOrder)) renderOrder.value = [...state.renderOrder]
     worldState.value = state.world
     viewportState.value = state.viewport
     guideState.value = state.guides
@@ -455,17 +468,17 @@ export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
     },
     exportJSON(): string {
       const document: SceneDocument<T> = {
-        version: 1,
+        version: 2,
         world: worldState.value,
         objects: records.value,
       }
       return JSON.stringify(document)
     },
     importJSON(json: string) {
-      const document = JSON.parse(json) as Partial<SceneDocument<T>> | null
+      const document = JSON.parse(json) as (Partial<Omit<SceneDocument<T>, 'version'>> & { version?: number }) | null
       if (
         !document ||
-        document.version !== 1 ||
+        (document.version !== 1 && document.version !== 2) ||
         !Array.isArray(document.objects) ||
         !document.world
       )
@@ -474,7 +487,12 @@ export function useLaycraft<T = unknown>(options: LaycraftOptions<T> = {}) {
         if (!object || typeof object !== 'object') throw new TypeError('Invalid object')
         toGeometry(object)
       }
-      replaceObjects(document.objects, document.world)
+      const objects = document.objects
+      if (document.version === 1) {
+        const order = [...objects].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
+        const ranks = new Map(order.map((object, index) => [object.id, order.length - 1 - index]))
+        replaceObjects(objects.map((object) => ({ ...object, zIndex: ranks.get(object.id)! })), document.world)
+      } else replaceObjects(objects, document.world)
     },
   }
 }

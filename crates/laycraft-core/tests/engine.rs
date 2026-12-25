@@ -392,7 +392,7 @@ fn json_contract_and_invalid_import() {
     let mut e = engine(vec![object("a", 0.0, 0.0)]);
     let serialized = e.export_json().unwrap();
     let v: serde_json::Value = serde_json::from_str(&serialized).unwrap();
-    assert_eq!(v["version"], 1);
+    assert_eq!(v["version"], 2);
     assert_eq!(v["objects"][0]["zIndex"], 0);
     assert!(v["objects"][0].get("data").is_none());
     let cmd: Command =
@@ -402,7 +402,7 @@ fn json_contract_and_invalid_import() {
     assert_eq!(e.objects()[0].z_index, 2);
     let before = e.scene().clone();
     assert!(e
-        .import_json(r#"{"version":2,"world":{"mode":"infinite"},"objects":[]}"#)
+        .import_json(r#"{"version":3,"world":{"mode":"infinite"},"objects":[]}"#)
         .is_err());
     assert_eq!(e.scene(), &before);
     e.import_json(&serialized).unwrap();
@@ -643,4 +643,29 @@ fn group_patch_distinguishes_absent_null_and_group_id() {
     assert_eq!(empty.group_id, None);
     assert_eq!(clear.group_id, Some(None));
     assert_eq!(set.group_id, Some(Some("g".into())));
+}
+
+#[test]
+fn layer_ranks_decrease_toward_front_and_legacy_scenes_migrate() {
+    let mut a = object("a", 0.0, 0.0);
+    a.z_index = 20;
+    let mut b = object("b", 0.0, 0.0);
+    b.z_index = 10;
+    let mut c = object("c", 0.0, 0.0);
+    c.z_index = -10;
+    let mut e = engine(vec![a, b, c]);
+    assert_eq!(e.hit_test(Point::new(5.0, 5.0)).unwrap().id, "c");
+    e.layer("b", LayerOperation::BringForward, options())
+        .unwrap();
+    assert_eq!(e.get_object("b").unwrap().z_index, 0);
+    assert_eq!(e.get_object("c").unwrap().z_index, 1);
+    assert_eq!(e.get_object("a").unwrap().z_index, 2);
+    e.layer("b", LayerOperation::SendBackward, options())
+        .unwrap();
+    assert_eq!(e.get_object("b").unwrap().z_index, 1);
+    let mut legacy = serde_json::to_value(e.scene()).unwrap();
+    legacy["version"] = json!(1);
+    e.import_json(&legacy.to_string()).unwrap();
+    assert_eq!(e.scene().version, 2);
+    assert_eq!(e.hit_test(Point::new(5.0, 5.0)).unwrap().id, "a");
 }

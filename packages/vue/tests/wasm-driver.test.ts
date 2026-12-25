@@ -214,3 +214,21 @@ it('uses Rust/Wasm by default after module initialization', async () => {
   expect(e.getObject('a')).toMatchObject({ x: 10, y: 20, rotation: 45 })
   e.dispose()
 })
+
+it('normalizes all layer ranks in Rust/Wasm, including ties and boundary commands', async () => {
+  const e = await create([
+    { ...object('a'), zIndex: 200 }, { ...object('b'), zIndex: 100 }, { ...object('c'), zIndex: -100 },
+  ])
+  expect(e.renderOrder.value).toEqual(['a', 'b', 'c'])
+  e.bringToFront('c')
+  expect(e.objects.value.map(o => o.zIndex)).toEqual([2, 1, 0])
+  e.bringForward('b')
+  expect(e.objects.value.map(o => o.zIndex)).toEqual([2, 0, 1])
+  e.sendBackward('b')
+  expect(e.objects.value.map(o => o.zIndex)).toEqual([2, 1, 0])
+  e.sendToBack('c')
+  expect(e.objects.value.map(o => o.zIndex)).toEqual([1, 0, 2])
+  e.undo()
+  expect(e.objects.value.map(o => o.zIndex)).toEqual([2, 1, 0])
+  e.dispose()
+})

@@ -8,7 +8,7 @@ const style = computed(() => ({
   width: props.object.width + 'px',
   height: props.object.height + 'px',
   transform: 'rotate(' + props.object.rotation + 'deg)',
-  zIndex: Math.trunc(props.object.zIndex),
+  zIndex: -Math.trunc(props.object.zIndex),
 }))
 </script>
 

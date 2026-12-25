@@ -76,6 +76,7 @@ pub struct Object {
     #[serde(default)]
     pub rotation: f64,
     #[serde(default)]
+    /// Lower ranks are in front; explicit layer operations normalize ranks from zero.
     pub z_index: i32,
     #[serde(default)]
     pub locked: bool,
@@ -431,7 +432,7 @@ pub struct Scene {
 impl Scene {
     pub fn new(world: World, objects: Vec<Object>) -> Self {
         Self {
-            version: 1,
+            version: 2,
             world,
             objects,
         }
