@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T = unknown">
 import { computed } from 'vue'
-import type { LaycraftObject } from './types'
+import type { LaycraftObject } from '@laycraft/core'
 const props = defineProps<{ object: LaycraftObject<T>; selected?: boolean }>()
 const style = computed(() => ({
   left: props.object.x + 'px',

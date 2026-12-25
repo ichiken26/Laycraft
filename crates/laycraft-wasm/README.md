@@ -15,9 +15,9 @@ npm run build:wasm
 
 The script compiles the cdylib for `wasm32-unknown-unknown` and generates
 browser-target JavaScript, declaration files, and Wasm in
-`packages/vue/src/generated/`. Generated files are not checked in. The
-binding dependency and CLI versions must match. The Vue library build
-packages the lazy-loaded JavaScript module and a separate `@laycraft/vue/engine.wasm` asset; package consumers do not need Rust.
+`packages/core/src/generated/`. Generated files are not checked in. The
+binding dependency and CLI versions must match. The `@laycraft/core` library build
+packages the lazy-loaded JavaScript module and a separate `@laycraft/core/engine.wasm` asset; package consumers do not need Rust.
 
 ## JavaScript lifecycle
 
@@ -27,15 +27,15 @@ driver per scene, make synchronous `snapshot()`, `dispatch(command, options)`
 and `hitTest(point)` calls, then call `free()` once. Initialization may receive
 a Wasm URL, bytes or a compiled module.
 
-`@laycraft/vue` handles this lifecycle automatically with its default
-`createWasmDriver` factory. It exposes an optional `createWasmDriverFactory`
+`@laycraft/core` handles this lifecycle with its `createWasmDriver` factory,
+which `@laycraft/vue` uses by default. It exposes an optional `createWasmDriverFactory`
 for an explicit initialization source and `createMemoryDriver` for synchronous
 reference use. See [Vue usage](../../docs/vue.md) and the
-[driver protocol](../../packages/vue/src/types.ts).
+[driver protocol](../../packages/core/src/types.ts).
 
 ## Verification
 
-The Vue Wasm-driver tests load the generated binary, execute real Rust commands
+The core driver tests and the Vue Wasm-driver tests load the generated binary, execute real Rust commands
 and verify metadata, geometry, group selection, snapping, atomicity, undo/redo,
 initialization and independent disposal. A canvas test exercises native
 pointer interaction and controlled model synchronization. The build also

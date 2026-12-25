@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createWasmDriverFactory, useLaycraft } from '../src'
 import type { DriverInit, ObjectInput } from '../src'
-import { normalizeViewport, normalizeWorld, toGeometry } from '../src/geometry'
+import { normalizeViewport, normalizeWorld, toGeometry } from '@laycraft/core'
 
-const bytes = Uint8Array.from(readFileSync(resolve(process.cwd(), 'src/generated/laycraft_wasm_bg.wasm'))).buffer
+const bytes = Uint8Array.from(readFileSync(resolve(import.meta.dirname, '../../core/src/generated/laycraft_wasm_bg.wasm'))).buffer
 const factory = createWasmDriverFactory(bytes)
 const object = (id = 'a', x = 10, y = 20): ObjectInput<{ label: string }> => ({
   id, x, y, width: 40, height: 30, data: { label: id },

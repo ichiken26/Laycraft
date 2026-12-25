@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const manifest = resolve(root, 'crates/laycraft-wasm/Cargo.toml')
 const target = resolve(root, 'crates/laycraft-wasm/target')
-const output = resolve(root, 'packages/vue/src/generated')
+const output = resolve(root, 'packages/core/src/generated')
 
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' })

@@ -10,7 +10,6 @@ import type {
   GeometryPatch,
   LaycraftDriver,
   LaycraftObject,
-  LaycraftOptions,
   ObjectInput,
   OperationOptions,
   Point,
@@ -22,16 +21,17 @@ import type {
   ViewportOptions,
   World,
   WorldOptions,
-} from './types'
+} from '@laycraft/core'
 import {
+  createMemoryDriver,
+  createWasmDriver,
   normalizeViewport,
   normalizeWorld,
   screenToWorld,
   toGeometry,
   worldToScreen,
-} from './geometry'
-import { createMemoryDriver } from './memory-driver'
-import { createWasmDriver } from './wasm-driver'
+} from '@laycraft/core'
+import type { LaycraftOptions } from './types'
 
 function initState<T>(options: LaycraftOptions<T>): DriverInit {
   return {

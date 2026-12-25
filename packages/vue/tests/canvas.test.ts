@@ -144,7 +144,7 @@ it('renders and edits a native Wasm controlled canvas after async initialization
   const { readFileSync } = await import('node:fs')
   const { resolve } = await import('node:path')
   const { createWasmDriverFactory } = await import('../src')
-  const bytes = Uint8Array.from(readFileSync(resolve(process.cwd(), 'src/generated/laycraft_wasm_bg.wasm'))).buffer
+  const bytes = Uint8Array.from(readFileSync(resolve(import.meta.dirname, '../../core/src/generated/laycraft_wasm_bg.wasm'))).buffer
   const objects = ref([obj])
   const App = defineComponent({
     setup: () => () => h(Canvas, {

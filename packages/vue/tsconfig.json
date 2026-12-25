@@ -11,7 +11,8 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
     "paths": {
-      "@laycraft/vue": ["./src/index.ts"]
+      "@laycraft/vue": ["./src/index.ts"],
+      "@laycraft/core": ["../core/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "../../examples/basic/**/*.vue"]

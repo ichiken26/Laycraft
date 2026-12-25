@@ -10,6 +10,9 @@ Consumer Vue application
   | reactive state, DOM events, viewport presentation
   | geometry commands only
   v
+@laycraft/core (framework-independent)
+  | driver contract types, geometry helpers
+  v
 LaycraftDriver
   +-- createWasmDriver (default)
   |      | wasm-bindgen / serde-wasm-bindgen
