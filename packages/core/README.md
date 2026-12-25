@@ -1,6 +1,12 @@
 # @ko-kage/laycraft-core
 
-Framework-independent Laycraft engine for JavaScript. Functional pre-release; not published.
+Framework-independent Laycraft engine for JavaScript. Functional pre-release (APIs may change before 1.0).
+
+```sh
+npm install @ko-kage/laycraft-core
+```
+
+No Rust toolchain is required.
 
 It contains the Rust/Wasm driver, a synchronous TypeScript reference driver,
 the geometry-only driver contract types, and coordinate helpers. UI adapters

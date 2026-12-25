@@ -1,6 +1,12 @@
 # @ko-kage/laycraft-vue
 
-Vue 3.5+ adapter for Laycraft. Functional pre-release; not published. Uses Rust/Wasm by default.
+Vue 3.5+ adapter for Laycraft. Functional pre-release (APIs may change before 1.0). Uses Rust/Wasm by default.
+
+```sh
+npm install @ko-kage/laycraft-vue
+```
+
+`vue` (3.5+) is a peer dependency; `@ko-kage/laycraft-core` is installed automatically. No Rust toolchain is required.
 
 ```ts
 import { LaycraftCanvas, useLaycraft } from '@ko-kage/laycraft-vue'
