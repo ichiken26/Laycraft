@@ -16,7 +16,7 @@
     "pretypecheck": "npm run build:wasm",
     "pretest": "npm run build:wasm",
     "predev": "npm run build:wasm",
-    "preexample:build": "npm run build:wasm"
+    "preexample:build": "npm run build"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

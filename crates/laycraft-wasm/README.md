@@ -17,7 +17,7 @@ The script compiles the cdylib for `wasm32-unknown-unknown` and generates
 browser-target JavaScript, declaration files, and Wasm in
 `packages/vue/src/generated/`. Generated files are not checked in. The
 binding dependency and CLI versions must match. The Vue library build
-packages the lazy-loaded module; package consumers do not need Rust.
+packages the lazy-loaded JavaScript module and a separate `@laycraft/vue/engine.wasm` asset; package consumers do not need Rust.
 
 ## JavaScript lifecycle
 

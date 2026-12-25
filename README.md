@@ -56,7 +56,7 @@ const objects = ref<LaycraftObject<Content>[]>([
 
 The Wasm engine initializes asynchronously on client mount; the canvas renders its initial content during SSR without loading Wasm. For programmatic operations, use `useLaycraft()` and pass the engine to `LaycraftCanvas`. Check `ready` before editing; outside Vue setup call `await engine.initialize()` and dispose it when done.
 
-During development, root npm scripts build the Wasm binary and bindings automatically. To try the package in a separate project before publication, run `npm run build` and `npm pack -w @laycraft/vue`, then install the resulting tarball. No Rust toolchain is required by consumers of the built package.
+During development, root npm scripts build the Wasm binary and bindings automatically. To try the package in a separate project before publication, run `npm run build` and `npm pack -w @laycraft/vue`, then install the resulting tarball. No Rust toolchain is required by consumers of the built package. `npm run example:build` builds the example against the actual package output, including the standalone Wasm and CSS assets.
 
 - [Vue API and usage](docs/vue.md)
 - [Driver contract and architecture](docs/architecture.md)

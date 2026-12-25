@@ -18,7 +18,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./style.css": "./dist/style.css"
+    "./style.css": "./dist/style.css",
+    "./engine.wasm": "./dist/laycraft-engine.wasm"
   },
   "scripts": {
     "build": "vite build && vue-tsc -p tsconfig.build.json",
