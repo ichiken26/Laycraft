@@ -1,0 +1,120 @@
+import { chromium } from 'playwright'
+import { createServer } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, resolve, sep } from 'node:path'
+import assert from 'node:assert/strict'
+const root = resolve('.output/public')
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const server = createServer(async (req, res) => {
+  try {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+    let file = resolve(root, '.' + pathname)
+    if (file !== root && !file.startsWith(root + sep)) throw new Error('Invalid path')
+    if ((await stat(file)).isDirectory()) file = join(file, 'index.html')
+    res.setHeader('Content-Type', mime[extname(file)] || 'application/octet-stream')
+    res.end(await readFile(file))
+  } catch { res.statusCode = 404; res.end('Not found') }
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+let browser
+try {
+  browser = await chromium.launch({
+    ...(process.env.CHROME_EXECUTABLE ? { executablePath: process.env.CHROME_EXECUTABLE } : {}),
+    args: ['--no-sandbox'],
+  })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' })
+  const errors = []
+  const failed = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('response', response => { if (response.status() >= 400) failed.push([response.status(), response.url()]) })
+  const base = 'http://127.0.0.1:' + server.address().port
+  async function visit(path) {
+    await page.goto(base + path)
+    await page.locator('h1').waitFor()
+  }
+  async function ready() {
+    await page.locator('.laycraft-item').first().waitFor()
+    await page.waitForFunction(() => !document.querySelector('.loading-preview'))
+  }
+  await visit('/')
+  await ready()
+  assert.equal(await page.locator('.laycraft-item').count(), 5)
+  await visit('/docs/get-started/')
+  await ready()
+  await page.getByRole('button',{name:'Code',exact:true}).click()
+  assert.ok(await page.locator('.example-code').isVisible())
+  assert.ok((await page.locator('.example-code pre').innerText()).includes('LaycraftCanvas'))
+  await page.getByRole('button',{name:'Preview',exact:true}).click()
+  const a = page.locator('[data-laycraft-id="a"]')
+  const first = await a.boundingBox()
+  await page.mouse.move(first.x+first.width/2,first.y+first.height/2)
+  await page.mouse.down()
+  await page.mouse.move(first.x+first.width/2+85,first.y+first.height/2+25,{steps:1})
+  await page.mouse.up()
+  assert.ok((await a.boundingBox()).x > first.x+30)
+  await page.getByRole('button',{name:'Reset example'}).click()
+  await page.waitForTimeout(200)
+  assert.ok(Math.abs((await a.boundingBox()).x-first.x)<2)
+  await visit('/docs/core/')
+  await page.getByRole('button',{name:'Move A +30'}).waitFor()
+  await page.getByRole('button',{name:'Move A +30'}).click()
+  assert.ok((await page.locator('.demo-caption').innerText()).includes('x: 75'))
+  await page.getByRole('button',{name:'Rotate A +15°'}).click()
+  assert.ok((await page.locator('.demo-caption').innerText()).includes('rotation: 15'))
+  await visit('/docs/world/')
+  await ready()
+  await page.getByRole('button',{name:'+' ,exact:true}).click()
+  await page.getByRole('button',{name:'Fit',exact:true}).click()
+  await visit('/docs/transforms/')
+  await ready()
+  await page.getByRole('button',{name:'Move +30'}).click()
+  assert.ok((await page.locator('.demo-caption').innerText()).includes('x: 170'))
+  await page.getByRole('button',{name:'Undo',exact:true}).click()
+  assert.ok((await page.locator('.demo-caption').innerText()).includes('x: 140'))
+  await visit('/docs/layers/')
+  await ready()
+  await page.getByRole('button',{name:'A to front'}).click()
+  assert.ok((await page.locator('.demo-caption').innerText()).includes('A: 0'))
+  await visit('/docs/content/')
+  await ready()
+  await page.locator('[data-laycraft-id="note"]').dblclick()
+  const textarea = page.getByRole('textbox',{name:'Edit text'})
+  await textarea.fill('Edited')
+  await textarea.press('Control+Enter')
+  assert.ok(await page.getByText('Edited',{exact:true}).isVisible())
+  await page.locator('[data-laycraft-id="note"]').click({button:'right'})
+  assert.ok(await page.getByText('Text color',{exact:true}).isVisible())
+
+  await visit('/docs/upload/')
+  await page.locator('input[type=file]:enabled').waitFor()
+  await page.locator('input[type=file]').setInputFiles({
+    name:'sample.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="teal"/></svg>')
+  })
+  await page.locator('.laycraft-item img').waitFor()
+  await visit('/docs/scenes/')
+  await ready()
+  await page.getByRole('button',{name:'Export JSON'}).click()
+  const json = await page.getByRole('textbox',{name:'Scene JSON'}).inputValue()
+  assert.ok(JSON.parse(json).objects.length===2)
+  await page.getByRole('button',{name:'Import JSON'}).click()
+  await visit('/docs/api/')
+  assert.ok(await page.getByRole('heading',{name:'API reference'}).isVisible())
+  await page.getByRole('textbox',{name:'Find a guide'}).fill('world')
+  await page.locator('.search-results').getByText('World and viewport').click()
+  await page.getByRole('heading',{name:'Configure the world and viewport'}).waitFor()
+  await page.setViewportSize({width:390,height:844})
+  await visit('/')
+  await ready()
+  await page.getByRole('button',{name:'Toggle navigation'}).click()
+  assert.ok(await page.locator('.sidebar').isVisible())
+  await page.locator('.sidebar').getByText('Install and create').click()
+  await page.getByRole('heading',{name:'Install and create a canvas'}).waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1))
+
+  assert.deepEqual(errors,[])
+  assert.deepEqual(failed,[])
+  console.log('Browser smoke passed: Wasm, editor actions, upload, JSON, navigation, mobile layout.')
+} finally {
+  await browser?.close()
+  server.close()
+}
