@@ -6,6 +6,10 @@ Laycraft separates the geometry and editing state of a scene from the presentati
 
 **Status: functional pre-release.** `@ko-kage/laycraft-vue` uses the Rust/Wasm engine by default. A TypeScript memory driver remains available as an explicit reference/fallback. Published on npm as [`@ko-kage/laycraft-vue`](https://www.npmjs.com/package/@ko-kage/laycraft-vue) and [`@ko-kage/laycraft-core`](https://www.npmjs.com/package/@ko-kage/laycraft-core); APIs may change before 1.0.
 
+## Documentation
+
+[Interactive documentation](https://laycraft-docs.kokage-studio.com) · [Documentation source and deployment setup](docs/web/README.md)
+
 ## Development
 
 Requires Node.js 20.19+ (or 22.12+), a stable Rust toolchain, the Wasm target, and the pinned wasm-bindgen CLI.

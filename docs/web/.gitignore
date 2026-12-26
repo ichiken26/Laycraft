@@ -1,0 +1,8 @@
+.nuxt/
+.output/
+.nitro/
+.data/
+.wrangler/
+node_modules/
+.env*
+!.env.example

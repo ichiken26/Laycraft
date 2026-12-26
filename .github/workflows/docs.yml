@@ -1,0 +1,110 @@
+name: Documentation
+
+on:
+  pull_request:
+    paths:
+      - 'docs/web/**'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/web/**'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: docs/web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run generate
+      - run: node scripts/verify-output.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run deploy:dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laycraft-docs-static
+          path: docs/web/.output/public
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: laycraft-docs-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: docs/web
+    steps:
+      - name: Check deployment credentials
+        id: credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, then run Documentation manually."
+            if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+              exit 1
+            fi
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
+      - uses: actions/checkout@v4
+        if: steps.credentials.outputs.configured == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.credentials.outputs.configured == 'true'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: docs/web/package-lock.json
+      - if: steps.credentials.outputs.configured == 'true'
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        if: steps.credentials.outputs.configured == 'true'
+        with:
+          name: laycraft-docs-static
+          path: docs/web/.output/public
+      - name: Deploy to Cloudflare Workers
+        if: steps.credentials.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy
+      - name: Verify production
+        if: steps.credentials.outputs.configured == 'true'
+        shell: bash
+        run: |
+          base=https://laycraft-docs.kokage-studio.com
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/" -o /tmp/laycraft-home.html
+          grep -q 'Make anything' /tmp/laycraft-home.html
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/docs/core" -o /tmp/laycraft-core.html
+          grep -q 'Use the core driver' /tmp/laycraft-core.html
+          wasm=$(find .output/public -type f -name '*.wasm' -print -quit)
+          test -n "$wasm"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/${wasm#.output/public/}" -o /tmp/laycraft-engine.wasm
+          cmp "$wasm" /tmp/laycraft-engine.wasm
+          echo "Published: $base" >> "$GITHUB_STEP_SUMMARY"
