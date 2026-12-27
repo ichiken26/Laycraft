@@ -167,9 +167,17 @@ engine.sendBackward('a')`,
     title: 'Render and edit custom content',
     group: 'Vue adapter',
     description: 'Render any component in the object slot. Use the double-click event and context menu to implement content editing.',
-    instruction: 'Double-click the note to edit its text. Right-click to change the text color or layer.',
+    instruction: 'Double-click the note to edit its text. Right-click to change the font, text size, color, or layer.',
     demo: ContentExample, code: ContentCode, filename: 'ContentExample.vue',
     after: [{
+      title: 'Add custom fonts',
+      description: 'Place TTF, OTF, WOFF, or WOFF2 files in your fonts directory, then rebuild. The selector includes Latin and Japanese system font families alongside your files.',
+      code: `const { fonts, resolveFont } = useLaycraftFonts(
+  import.meta.glob<string>('./fonts/**/*.{ttf,otf,woff,woff2}', {
+    eager: true, import: 'default', query: '?url',
+  }),
+)`,
+    }, {
       title: 'Render different content types',
       description: 'Use a discriminated union and render each type through the same object slot.',
       code: `<template #object="{ object }">
@@ -188,6 +196,8 @@ engine.sendBackward('a')`,
   text: 'Updated text',
   color: '#0f766e',
   background: 'transparent',
+  fontId: 'ja-gothic',
+  fontSize: 20,
 })`,
     }],
   },
@@ -251,6 +261,7 @@ export const apiGroups = [
   ] },
   { title: 'Vue engine', rows: [
     ['useLaycraft(options)', 'Create an engine with reactive scene state.'],
+    ['useLaycraftFonts(files?)', 'List system and custom fonts; resolve a stored font ID to a CSS family.'],
     ['add(object), remove(id), clear()', 'Add, remove, or clear objects.'],
     ['getObject(id), updateObject(id, patch), updateData(id, data)', 'Read and update objects.'],
     ['moveTo(id, point), translate(id, delta)', 'Set or offset position.'],
