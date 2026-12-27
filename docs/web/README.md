@@ -20,8 +20,9 @@ npm run dev
 npm run typecheck
 npm run generate
 node scripts/verify-output.mjs
-npx playwright install chromium
+npx playwright install chromium webkit
 npm run test:browser
+BROWSER=webkit EDITOR_ONLY=true npm run test:browser
 npm run deploy:dry-run
 ```
 

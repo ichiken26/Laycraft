@@ -56,10 +56,13 @@ jobs:
       - run: npm run generate
       - run: node scripts/verify-output.mjs
       - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:browser
-      - run: npm run test:browser
+      - name: Browser smoke (Chromium)
+        run: npm run test:browser
+      - name: Fast-drag regression (WebKit)
+        run: npm run test:browser
         env:
           BROWSER: webkit
+          EDITOR_ONLY: 'true'
       - run: npm run deploy:dry-run
       - uses: actions/upload-artifact@v4
         with:
