@@ -81,6 +81,22 @@ The default menu is geometry-only; extend it via the `context-menu` slot with an
 
 The [basic example](../examples/basic/App.vue) demonstrates editable text and transparent rectangles, font size, color palettes and HEX fields for text, background and borders. These data types and presentation choices are deliberately application-defined rather than part of the Rust engine.
 
+## Choose fonts
+
+Use `useLaycraftFonts()` to list Latin and Japanese system font families. To include custom TTF, OTF, WOFF, or WOFF2 files, pass their URLs from your own directory or manifest.
+
+```ts
+import { useLaycraftFonts } from '@ko-kage/laycraft-vue'
+
+const { fonts, resolveFont } = useLaycraftFonts(
+  import.meta.glob<string>('./fonts/**/*.{ttf,otf,woff,woff2}', {
+    eager: true, import: 'default', query: '?url',
+  }),
+)
+```
+
+Store the selected font's `id` in your object data and render `resolveFont(object.data.fontId).family` as CSS `font-family`. Rebuild after adding files. The browser loads file-backed fonts on demand; the adapter removes its font registrations on unmount. Use a stable path-to-URL map for remotely hosted fonts. If a saved font ID is missing, `resolveFont()` returns the default family. The `errors` ref reports font loading failures. System fonts depend on the device; include licensed font files for consistent typography.
+
 ## File drop and custom uploads
 
 Pass an `AssetUploadHandler<T>` to `upload` to accept file drops. It receives all dropped `File` objects and the drop point in World coordinates. Return object inputs to add them together as one undoable operation, or return nothing if the application handles placement itself. The adapter never chooses an upload endpoint or sends files by itself. Errors are emitted through `error`.

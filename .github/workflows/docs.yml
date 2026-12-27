@@ -63,6 +63,11 @@ jobs:
         env:
           BROWSER: webkit
           EDITOR_ONLY: 'true'
+      - name: Font regression (WebKit)
+        run: npm run test:browser
+        env:
+          BROWSER: webkit
+          FONT_ONLY: 'true'
       - run: npm run deploy:dry-run
       - uses: actions/upload-artifact@v4
         with:

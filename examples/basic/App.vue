@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
-import { LaycraftCanvas, useLaycraft } from '@ko-kage/laycraft-vue'
+import { LaycraftCanvas, useLaycraft, useLaycraftFonts } from '@ko-kage/laycraft-vue'
 import type { AssetUploadHandler, LaycraftObject, ObjectInput } from '@ko-kage/laycraft-vue'
 import ColorPicker from './ColorPicker.vue'
 
@@ -8,15 +8,21 @@ type TextContent = {
   kind: 'rectangle' | 'text'
   text: string
   fontSize: number
+  fontId?: string
   textColor: string
   backgroundColor: string
   borderColor: string
 }
 type MediaContent = { kind: 'image' | 'video'; src: string; name: string }
 type Content = TextContent | MediaContent
+const { fonts, defaultFontId, resolveFont, errors: fontErrors } = useLaycraftFonts(
+  import.meta.glob<string>('./fonts/**/*.{ttf,otf,woff,woff2,TTF,OTF,WOFF,WOFF2}', {
+    eager: true, import: 'default', query: '?url',
+  }),
+)
 const isText = (data: Content): data is TextContent => data.kind === 'rectangle' || data.kind === 'text'
 const textContent = (text: string, kind: TextContent['kind'] = 'rectangle'): TextContent => ({
-  kind, text, fontSize: 20, textColor: '#1e293b', backgroundColor: 'transparent',
+  kind, text, fontSize: 20, fontId: defaultFontId, textColor: '#1e293b', backgroundColor: 'transparent',
   borderColor: kind === 'rectangle' ? '#64748b' : 'transparent',
 })
 const initial: ObjectInput<Content>[] = [
@@ -105,6 +111,7 @@ onBeforeUnmount(() => urls.forEach((url) => URL.revokeObjectURL(url)))
       <template #object="{ object }">
         <div v-if="isText(object.data)" class="content" :style="{
           color: object.data.textColor, fontSize: object.data.fontSize + 'px',
+          fontFamily: resolveFont(object.data.fontId).family,
           backgroundColor: object.data.backgroundColor, borderColor: object.data.borderColor,
         }">
           <textarea v-if="editingId === object.id" ref="editor" v-model="draft" data-laycraft-interactive
@@ -117,6 +124,13 @@ onBeforeUnmount(() => urls.forEach((url) => URL.revokeObjectURL(url)))
       </template>
       <template #context-menu="{ object }">
         <div v-if="isText(object.data) && !object.locked" class="style-menu">
+          <label class="font-control">フォント
+            <select aria-label="フォント" :value="resolveFont(object.data.fontId).id"
+              @change="styleText(object, { fontId: ($event.target as HTMLSelectElement).value })">
+              <option v-for="font in fonts" :key="font.id" :value="font.id">{{ font.label }}</option>
+            </select>
+          </label>
+          <p v-if="fontErrors[resolveFont(object.data.fontId).id]" class="font-error" role="alert">フォントを読み込めませんでした。</p>
           <label class="font-size">テキストサイズ
             <input type="number" min="8" max="256" :value="object.data.fontSize" @change="setFontSize(object, $event)" />
           </label>
@@ -145,7 +159,9 @@ body { font: 14px system-ui, sans-serif; color: #1e293b; }
 .content textarea { width: 100%; height: 100%; padding: 5px; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: none; resize: none; text-align: center; }
 .media { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .style-menu { border-top: 1px solid #cbd5e1; width: 225px; max-width: 100%; box-sizing: border-box; }
-.font-size { display: flex; align-items: center; justify-content: space-between; padding: 6px; }
+.font-size, .font-control { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px; }
+.font-control select { flex: 1; min-width: 0; max-width: 150px; color: inherit; font: inherit; }
+.font-error { color: #b91c1c; margin: 0 6px 6px; }
 .font-size input { width: 65px; font: inherit; }
 .error { color: #b91c1c; margin: 5px 10px; }
 </style>
