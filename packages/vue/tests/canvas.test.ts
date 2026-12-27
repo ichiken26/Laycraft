@@ -21,15 +21,16 @@ const obj: LaycraftObject<Content> = {
   visible: true,
   data: { label: 'Free content' },
 }
-function pointer(element: Element, type: string, x: number, y: number) {
+function pointer(element: Element, type: string, x: number, y: number, buttons = type === 'pointerdown' || type === 'pointermove' ? 1 : 0) {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
     button: 0,
+    buttons,
     clientX: x,
     clientY: y,
   })
-  Object.defineProperty(event, 'pointerId', { value: 1 })
+  Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'mouse' } })
   element.dispatchEvent(event)
 }
 describe('Vue canvas', () => {
@@ -252,4 +253,85 @@ it('commits a pointer release outside the editor when pointer capture is unavail
   pointer(document.body, 'pointerup', 300, 400)
   expect(engine.getObject('a')).toMatchObject({ x: 290, y: 390 })
   wrapper.unmount()
+})
+
+
+it.each([0, 1])('continues a fast drag after losing capture (buttons=%s), including a release outside the canvas', (buttons) => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, { props: { engine }, attachTo: document.body })
+  try {
+    const root = wrapper.get('.laycraft-canvas').element
+    pointer(root, 'pointerdown', 20, 30)
+    pointer(root, 'pointermove', 50, 60)
+    pointer(root, 'lostpointercapture', 0, 0, buttons)
+    pointer(document.body, 'pointermove', 80, 90)
+    pointer(document.body, 'pointerup', 300, 400)
+    expect(engine.getObject('a')).toMatchObject({ x: 290, y: 390 })
+    engine.undo()
+    expect(engine.getObject('a')).toMatchObject({ x: 10, y: 20 })
+  } finally { wrapper.unmount() }
+})
+
+it.each(['pointercancel', 'blur', 'missing-release'])('commits the last accepted drag position after %s', (type) => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, { props: { engine }, attachTo: document.body })
+  try {
+    const root = wrapper.get('.laycraft-canvas').element
+    pointer(root, 'pointerdown', 20, 30)
+    pointer(root, 'pointermove', 150, 180)
+    if (type === 'blur') window.dispatchEvent(new Event('blur'))
+    else if (type === 'missing-release') pointer(document.body, 'pointermove', 900, 900, 0)
+    else pointer(root, 'pointercancel', 0, 0)
+    expect(engine.getObject('a')).toMatchObject({ x: 140, y: 170 })
+    expect(engine.canUndo.value).toBe(true)
+    // The next gesture starts normally; interruption must not leave a lock.
+    pointer(root, 'pointerdown', 150, 180)
+    pointer(root, 'pointerup', 170, 200)
+    expect(engine.getObject('a')).toMatchObject({ x: 160, y: 190 })
+    engine.undo()
+    expect(engine.getObject('a')).toMatchObject({ x: 140, y: 170 })
+    engine.undo()
+    expect(engine.getObject('a')).toMatchObject({ x: 10, y: 20 })
+  } finally { wrapper.unmount() }
+})
+
+it('commits a fast drag even if slot content stops pointer event propagation', () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, {
+    props: { engine },
+    slots: { object: () => h('span', {
+      onPointermove: (event: Event) => event.stopPropagation(),
+      onPointerup: (event: Event) => event.stopPropagation(),
+    }, 'Custom content') },
+    attachTo: document.body,
+  })
+  try {
+    const target = wrapper.get('.laycraft-content span').element
+    pointer(target, 'pointerdown', 20, 30)
+    pointer(target, 'pointermove', 60, 70)
+    pointer(target, 'pointerup', 200, 230)
+    expect(engine.getObject('a')).toMatchObject({ x: 190, y: 220 })
+  } finally { wrapper.unmount() }
+})
+
+
+it('prevents native image dragging but preserves explicit interactive slot content', () => {
+  const engine = useLaycraft({ driver: createMemoryDriver, objects: [obj] })
+  const wrapper = mount(Canvas, {
+    props: { engine },
+    slots: { object: () => h('div', [
+      h('img', { src: '/example.png' }),
+      h('a', { href: '#', 'data-laycraft-interactive': '' }, 'Link'),
+    ]) },
+    attachTo: document.body,
+  })
+  try {
+    const drag = () => new Event('dragstart', { bubbles: true, cancelable: true })
+    const imageDrag = drag()
+    const linkDrag = drag()
+    wrapper.get('img').element.dispatchEvent(imageDrag)
+    wrapper.get('a').element.dispatchEvent(linkDrag)
+    expect(imageDrag.defaultPrevented).toBe(true)
+    expect(linkDrag.defaultPrevented).toBe(false)
+  } finally { wrapper.unmount() }
 })

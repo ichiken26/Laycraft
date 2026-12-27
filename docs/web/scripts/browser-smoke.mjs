@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
@@ -18,10 +18,11 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 let browser
 try {
-  browser = await chromium.launch({
+  const browserType = process.env.BROWSER === 'webkit' ? webkit : chromium
+  browser = await browserType.launch(browserType === chromium ? {
     ...(process.env.CHROME_EXECUTABLE ? { executablePath: process.env.CHROME_EXECUTABLE } : {}),
     args: ['--no-sandbox'],
-  })
+  } : {})
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' })
   const errors = []
   const failed = []
@@ -55,6 +56,42 @@ try {
   await page.getByRole('button',{name:'Reset example'}).click()
   await page.waitForTimeout(200)
   assert.ok(Math.abs((await a.boundingBox()).x-first.x)<2)
+  // Trackpad-style event bursts: capture loss, final release outside the
+  // canvas, physical cancellation with invalid coordinates, and no release.
+  for (const end of ['lostcapture', 'cancel', 'missing-release']) {
+    const before = await a.boundingBox()
+    const zoom = await page.locator('.laycraft-world').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)
+    await page.evaluate(({ before, end, zoom }) => {
+      const canvas = document.querySelector('.laycraft-canvas')
+      const x = before.x + before.width / 2
+      const y = before.y + before.height / 2
+      function send(target, type, clientX, clientY, buttons) {
+        target.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 42,
+          pointerType: 'mouse', button: 0, buttons, clientX, clientY,
+        }))
+      }
+      send(canvas, 'pointerdown', x, y, 1)
+      send(canvas, 'pointermove', x + 40 * zoom, y + 20 * zoom, 1)
+      if (end === 'lostcapture') {
+        send(canvas, 'lostpointercapture', 0, 0, 1)
+        send(document.body, 'pointerup', x + 80 * zoom, y + 40 * zoom, 0)
+      } else if (end === 'cancel') {
+        send(canvas, 'pointercancel', 0, 0, 0)
+      } else {
+        send(document.body, 'pointermove', x + 200, y + 200, 0)
+      }
+    }, { before, end, zoom })
+    await page.waitForFunction(({ x, dx, tolerance }) => {
+      const item = document.querySelector('[data-laycraft-id="a"]')
+      return Math.abs(item.getBoundingClientRect().x - x - dx) < tolerance
+    }, { x: before.x, dx: (end === 'lostcapture' ? 80 : 40) * zoom, tolerance: 10 * zoom })
+    // A single undo returns to the start of the interrupted gesture.
+    await page.locator('.laycraft-canvas').press('Control+z')
+    await page.waitForFunction(x => Math.abs(
+      document.querySelector('[data-laycraft-id="a"]').getBoundingClientRect().x - x
+    ) < 2, before.x)
+  }
   await visit('/docs/core/')
   await page.getByRole('button',{name:'Move A +30'}).waitFor()
   await page.getByRole('button',{name:'Move A +30'}).click()

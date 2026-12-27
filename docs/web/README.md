@@ -1,12 +1,15 @@
 # Laycraft documentation
 
-Live examples for the published Laycraft core and Vue packages. The site uses Nuxt UI and prerendered pages.
+Live examples for the Laycraft core and Vue packages built from the current checkout. The site uses Nuxt UI and prerendered pages.
 
 ## Develop
 
-From this directory, use Node.js 24 and run:
+From the repository root, use Node.js 24 and the Rust/Wasm toolchain described in the root README, then run:
 
 ```sh
+npm ci
+npm run build
+cd docs/web
 npm ci
 npm run dev
 ```
@@ -22,13 +25,13 @@ npm run test:browser
 npm run deploy:dry-run
 ```
 
-Keep examples in `app/demos/`. Guide previews import the same example source shown in the Code tab. Update the package versions in `package.json` and the lockfile when documenting a new Laycraft release.
+Keep examples in `app/demos/`. Guide previews import the same example source shown in the Code tab. Rebuild the workspace packages after changing the engine or adapter. Installation examples refer to the published npm packages.
 
 Use the [Google developer documentation style guide](https://developers.google.com/style): sentence-case headings, task-oriented instructions, concise active voice, and runnable code.
 
 ## Deploy
 
-The [Documentation workflow](../../.github/workflows/docs.yml) builds each documentation pull request and deploys changes to `main` to the existing Worker.
+The [Documentation workflow](../../.github/workflows/docs.yml) builds documentation and engine pull requests and deploys changes to `main` to the existing Worker.
 
 - Worker: `laycraft-docs`
 - Custom domain: [laycraft-docs.kokage-studio.com](https://laycraft-docs.kokage-studio.com)

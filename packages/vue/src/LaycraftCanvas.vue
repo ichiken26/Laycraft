@@ -207,11 +207,13 @@ onMounted(() => {
   }
   measure()
   if (ready.value) emit('ready')
-  window.addEventListener('pointermove', outsidePointerMove)
-  window.addEventListener('pointerup', outsidePointerUp)
-  window.addEventListener('pointercancel', outsidePointerCancel)
-  window.addEventListener('blur', cancelPointer)
-  window.addEventListener('pointerdown', outsideMenu, true)
+  // Track the gesture before slot handlers and regardless of pointer capture.
+  // A browser may release capture while the physical drag is still in progress.
+  window.addEventListener('pointermove', pointerMove, true)
+  window.addEventListener('pointerup', pointerUp, true)
+  window.addEventListener('pointercancel', pointerCancel, true)
+  window.addEventListener('blur', windowBlur)
+  window.addEventListener('pointerdown', windowPointerDown, true)
 })
 watch(ready, async (value, old) => {
   if (!value || old) return
@@ -243,10 +245,11 @@ function screenPoint(event: MouseEvent): Point {
 function point(event: MouseEvent): Point {
   return engine.viewport.screenToWorld(screenPoint(event))
 }
-type Interaction =
-  | { kind: 'transform'; pointer: number; last: Point }
-  | { kind: 'pan'; pointer: number; last: Point }
-  | { kind: 'marquee'; pointer: number; start: Point; additive: boolean; last: Point }
+type Interaction = { pointer: number; buttonMask: number; last: Point } & (
+  | { kind: 'transform' }
+  | { kind: 'pan' }
+  | { kind: 'marquee'; start: Point; additive: boolean }
+)
 let interaction: Interaction | undefined
 const interactive = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest('[data-laycraft-interactive]')
@@ -275,13 +278,14 @@ function pointerDown(event: PointerEvent) {
     return
   closeMenu()
   const start = screenPoint(event)
+  const buttonMask = event.button === 1 ? 4 : 1
   const worldPoint = engine.viewport.screenToWorld(start)
   const target = event.target instanceof Element ? event.target : undefined
   const handle = target?.closest<HTMLElement>('[data-laycraft-handle]')
   const id = handle?.dataset.laycraftObject
   root.value.focus({ preventScroll: true })
   if (event.button === 1 || spaceDown) {
-    interaction = { kind: 'pan', pointer: event.pointerId, last: start }
+    interaction = { kind: 'pan', pointer: event.pointerId, buttonMask, last: start }
   } else if (handle && id) {
     const direction = handle.dataset.laycraftHandle
     engine.beginTransform({
@@ -290,7 +294,7 @@ function pointerDown(event: PointerEvent) {
       point: worldPoint,
       direction: direction === 'rotate' ? undefined : (direction as HandleDirection),
     })
-    interaction = { kind: 'transform', pointer: event.pointerId, last: start }
+    interaction = { kind: 'transform', pointer: event.pointerId, buttonMask, last: start }
   } else {
     const hit = engine.hitTest(worldPoint)
     const modifier = event.shiftKey || event.ctrlKey || event.metaKey
@@ -300,11 +304,11 @@ function pointerDown(event: PointerEvent) {
       const object = engine.getObject(hit)
       if (!modifier && object && !object.locked) {
         engine.beginTransform({ kind: 'move', id: hit, point: worldPoint })
-        interaction = { kind: 'transform', pointer: event.pointerId, last: start }
+        interaction = { kind: 'transform', pointer: event.pointerId, buttonMask, last: start }
       }
     } else {
       if (!modifier) engine.clearSelection()
-      interaction = { kind: 'marquee', pointer: event.pointerId, start, last: start, additive: modifier }
+      interaction = { kind: 'marquee', pointer: event.pointerId, buttonMask, start, last: start, additive: modifier }
       marquee.value = { ...start, width: 0, height: 0 }
     }
   }
@@ -314,6 +318,18 @@ function pointerDown(event: PointerEvent) {
   }
 }
 function pointerMove(event: PointerEvent) {
+  const active = interaction
+  if (!active || active.pointer !== event.pointerId) return
+  // Recover from a missing pointerup without treating subsequent hover motion
+  // as part of the drag. Cancellation coordinates are not reliable.
+  if ((event.pointerType === 'mouse' || event.pointerType === 'pen') &&
+      (event.buttons & active.buttonMask) === 0) {
+    finish()
+    return
+  }
+  updatePointer(event)
+}
+function updatePointer(event: PointerEvent) {
   const active = interaction
   if (!active || active.pointer !== event.pointerId) return
   const p = screenPoint(event)
@@ -345,7 +361,7 @@ function finish(event?: PointerEvent, cancel = false) {
   if (!interaction || (event && interaction.pointer !== event.pointerId)) return
   // Fast gestures may deliver only down/up, or an up beyond the last move.
   // Apply the release position synchronously before committing history.
-  if (event && !cancel) pointerMove(event)
+  if (event && !cancel) updatePointer(event)
   const active = interaction
   interaction = undefined
   if (active.kind === 'transform' && ready.value) engine.endTransform(cancel)
@@ -363,26 +379,33 @@ function finish(event?: PointerEvent, cancel = false) {
     )
   }
   marquee.value = undefined
-  if (root.value?.hasPointerCapture?.(active.pointer))
-    root.value.releasePointerCapture(active.pointer)
+  try {
+    if (root.value?.hasPointerCapture?.(active.pointer))
+      root.value.releasePointerCapture(active.pointer)
+  } catch { /* capture may already have been released by the browser */ }
   if (measurePending) {
     measurePending = false
     measure()
   }
 }
 function pointerUp(event: PointerEvent) { finish(event) }
-function pointerCancel(event: PointerEvent) { finish(event, true) }
-// Normal captured events are handled on the root. Only use the window
-// fallback when events are delivered somewhere else, avoiding duplicate layout reads.
-function outsideCanvas(event: PointerEvent) {
-  return !(event.target instanceof Node) || !root.value?.contains(event.target)
+function pointerCancel(event: PointerEvent) {
+  // An interrupted physical gesture is not an explicit request to undo.
+  // Keep the last valid preview, ignoring potentially invalid event positions.
+  if (interaction?.pointer === event.pointerId) finish()
 }
-function outsidePointerMove(event: PointerEvent) { if (outsideCanvas(event)) pointerMove(event) }
-function outsidePointerUp(event: PointerEvent) { if (outsideCanvas(event)) pointerUp(event) }
-function outsidePointerCancel(event: PointerEvent) { if (outsideCanvas(event)) pointerCancel(event) }
-function cancelPointer() { finish(undefined, true); spaceDown = false }
-function lostCapture(event: PointerEvent) {
-  if (event.target === root.value) finish(event, true)
+function windowBlur() {
+  finish()
+  spaceDown = false
+}
+function windowPointerDown(event: PointerEvent) {
+  // A new press from the same pointer proves its previous gesture ended,
+  // even if the browser never dispatched its release.
+  if (interaction?.pointer === event.pointerId) finish()
+  outsideMenu(event)
+}
+function preventNativeDrag(event: DragEvent) {
+  if (props.editable && !interactive(event.target)) event.preventDefault()
 }
 
 type LayerAction = 'front' | 'forward' | 'backward' | 'back'
@@ -562,11 +585,11 @@ onBeforeUnmount(() => {
   mounted = false
   finish(undefined, true)
   observer?.disconnect()
-  window.removeEventListener('pointermove', outsidePointerMove)
-  window.removeEventListener('pointerup', outsidePointerUp)
-  window.removeEventListener('pointercancel', outsidePointerCancel)
-  window.removeEventListener('blur', cancelPointer)
-  window.removeEventListener('pointerdown', outsideMenu, true)
+  window.removeEventListener('pointermove', pointerMove, true)
+  window.removeEventListener('pointerup', pointerUp, true)
+  window.removeEventListener('pointercancel', pointerCancel, true)
+  window.removeEventListener('blur', windowBlur)
+  window.removeEventListener('pointerdown', windowPointerDown, true)
 })
 </script>
 
@@ -579,12 +602,9 @@ onBeforeUnmount(() => {
     :tabindex="editable ? 0 : undefined"
     :aria-label="editable ? '2D editing canvas' : '2D canvas'"
     @pointerdown="pointerDown"
-    @pointermove="pointerMove"
-    @pointerup="pointerUp"
-    @pointercancel="pointerCancel"
-    @lostpointercapture="lostCapture"
     @dblclick="doubleClick"
     @contextmenu="contextMenu"
+    @dragstart="preventNativeDrag"
     @dragover="dragOver"
     @dragleave="dragLeave"
     @drop="drop"
